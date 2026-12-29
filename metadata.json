@@ -1,0 +1,6 @@
+{
+  "name": "Chuha AI & Svara Studio",
+  "description": "Combined 2D animation video maker and voice studio with prompt-driven scenes, timeline, voice cloning, text-to-voice, recording booth, mastering, and Android Play Store packaging.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

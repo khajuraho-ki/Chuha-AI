@@ -1,0 +1,181 @@
+name: Build Signed Android AAB & APK (Play Store)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'App versionName (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+      version_code:
+        description: 'App versionCode (integer, increase for every Play Store upload)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Install npm dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Validate animation knowledge & TypeScript
+        run: |
+          npm run validate:knowledge
+          npm run test:lexicon
+          npm run lint
+          npm run test:scenes
+
+      - name: Configure AdMob App ID (if secret configured)
+        env:
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+        run: |
+          if [ -n "$ADMOB_APP_ID" ]; then
+            ESCAPED_ID=$(printf '%s\n' "$ADMOB_APP_ID" | sed 's/[&/\\]/\\&/g')
+            sed -i "s|<string name=\"admob_app_id\">.*</string>|<string name=\"admob_app_id\">${ESCAPED_ID}</string>|" android/app/src/main/res/values/strings.xml
+            echo "Injected custom AdMob App ID into strings.xml"
+          else
+            echo "No ADMOB_APP_ID secret set; keeping Google test App ID."
+          fi
+
+      - name: Build web app & sync Capacitor Android
+        env:
+          VITE_BASE: /
+          VITE_ADMOB_BANNER_ID: ${{ secrets.VITE_ADMOB_BANNER_ID }}
+          VITE_ADMOB_INTERSTITIAL_ID: ${{ secrets.VITE_ADMOB_INTERSTITIAL_ID }}
+          VITE_ADMOB_REWARDED_ID: ${{ secrets.VITE_ADMOB_REWARDED_ID }}
+          VITE_ADMOB_TESTING: ${{ secrets.VITE_ADMOB_TESTING }}
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Resolve and update versionCode and versionName
+        id: version
+        env:
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            VERSION_CODE="$INPUT_VERSION_CODE"
+          else
+            VERSION_CODE="$RUN_NUMBER"
+          fi
+
+          if [ -n "$INPUT_VERSION_NAME" ]; then
+            VERSION_NAME="$INPUT_VERSION_NAME"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            VERSION_NAME="${REF_NAME#v}"
+          else
+            CURRENT_NAME=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle | head -n 1)
+            VERSION_NAME="${CURRENT_NAME:-1.0.0}"
+          fi
+
+          sed -i "s/versionCode [0-9][0-9]*/versionCode ${VERSION_CODE}/" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${VERSION_NAME}\"/" android/app/build.gradle
+
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
+
+      - name: Decode upload keystore (if secrets configured)
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/release.jks
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore decoded — building SIGNED AAB & APK."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing secrets missing (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Building unsigned AAB & debug APK."
+          fi
+
+      - name: Build Android AAB and APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.signed == 'true' && 'release.jks' || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x android/gradlew
+          cd android
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            ./gradlew bundleRelease assembleRelease --no-daemon
+          else
+            ./gradlew bundleRelease assembleDebug --no-daemon
+          fi
+
+      - name: Remove temporary keystore file
+        if: always()
+        run: rm -f android/app/release.jks
+
+      - name: Upload Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chuha-AI-v${{ steps.version.outputs.name }}-code${{ steps.version.outputs.code }}-AAB
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Upload installable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chuha-AI-v${{ steps.version.outputs.name }}-code${{ steps.version.outputs.code }}-APK
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Write build summary
+        run: |
+          {
+            echo "## Chuha AI Android Build"
+            echo "- **Version:** \`${{ steps.version.outputs.name }}\` (versionCode \`${{ steps.version.outputs.code }}\`)"
+            if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+              echo "- **Signing:** SIGNED (Play Store upload ke liye ready)"
+            else
+              echo "- **Signing:** UNSIGNED (Debug APK + Unsigned AAB)"
+              echo "- Signed build ke liye GitHub Secrets me add karein: \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
