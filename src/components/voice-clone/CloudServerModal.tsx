@@ -54,8 +54,8 @@ export function CloudServerModal({
             </h2>
             <p className="mt-1 text-sm text-[#5B6270]">
               {locale === 'hinglish'
-                ? 'Model cloud GPU (Google Colab ya Kaggle) par hi chalega — phone mein 0 MB download, zero API key, Hindi + English unlimited cloning!'
-                : 'The AI model runs entirely on free Google Colab or Kaggle cloud GPUs—0 MB download on your phone, zero API keys, unlimited Hindi + English cloning.'}
+                ? 'Model cloud GPU (Google Colab ya Kaggle) par hi chalega — phone mein 0 MB download, zero API key, Hindi-only voice cloning!'
+                : 'The AI model runs entirely on free Google Colab or Kaggle cloud GPUs—0 MB download on your phone, zero API keys, unlimited Hindi-only cloning.'}
             </p>
           </div>
           <button
