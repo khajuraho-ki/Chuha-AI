@@ -24,6 +24,12 @@ export const SAMPLE_SCRIPTS: Array<{
     lang: 'hi-IN',
     text: `क्या आप जानते हैं कि इंसान की आवाज़ दुनिया में सबसे ज़्यादा पहचान में आने वाली चीज़ है?\n\nजब हम किसी कहानी को सही ठहराव और साफ़ आवाज़ में सुनाते हैं, तो दर्शक आखिर तक वीडियो देखते हैं।\n\nआज ही अपनी स्क्रिप्ट को बेहतर वॉइसओवर के साथ रिकॉर्ड करें और अपने वीडियो की क्वालिटी बढ़ाएं।`,
   },
+  {
+    id: 'en-creator',
+    label: 'Creator Intro (English)',
+    lang: 'en-IN',
+    text: `Welcome back everyone! In the next two minutes, I am going to walk you through a simple workflow that makes every video voiceover sound rich, clear, and effortless.\n\nNo monthly subscriptions, no API keys, and everything stays private right inside your browser.\n\nLet us jump straight into the setup.`,
+  },
 ];
 
 export const RECORD_PROMPTS: Record<'hi' | 'en', string> = {
