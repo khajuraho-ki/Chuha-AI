@@ -103,7 +103,7 @@ export function StudioView({
       return '';
     }
   });
-  const cloneLang = 'hi' as const;
+  const [cloneLang, setCloneLang] = useState<'auto' | 'hi' | 'en'>('auto');
   const [expressiveness, setExpressiveness] = useState(0.5);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [isTestingUrl, setIsTestingUrl] = useState(false);
@@ -508,8 +508,8 @@ export function StudioView({
           </h1>
           <p className="mt-1 text-sm text-[#5B6270] max-w-2xl">
             {locale === 'hinglish'
-              ? 'Free cloud GPU par Hindi voice cloning — mobile/browser mein 0 MB model download aur 0 API key.'
-              : 'Hindi-only voice cloning on a cloud GPU—0 MB model download on your phone and zero API keys.'}
+              ? 'Free cloud GPU par unlimited Hindi + English voice cloning — mobile/browser mein 0 MB model download aur 0 API key.'
+              : 'Unlimited Hindi + English voice cloning on free cloud GPUs—0 MB model download on your phone and zero API keys.'}
           </p>
         </div>
 
@@ -712,9 +712,28 @@ export function StudioView({
                 </span>
               </div>
 
-              <span className="rounded-md bg-[#E9F5EF] px-3 py-1.5 text-xs font-semibold text-[#176B45]">
-                Hindi Voice Cloner
-              </span>
+              <div className="flex items-center gap-1 p-0.5 rounded-md bg-[#F0F2F5]">
+                {(
+                  [
+                    ['auto', 'Auto'],
+                    ['hi', 'Hindi'],
+                    ['en', 'English'],
+                  ] as const
+                ).map(([code, label]) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setCloneLang(code)}
+                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+                      cloneLang === code
+                        ? 'bg-white text-[#121417] shadow-sm'
+                        : 'text-[#5B6270] hover:text-[#121417]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Primary Action Bar */}
@@ -1170,8 +1189,8 @@ export function StudioView({
             </h3>
             <p className="text-xs leading-relaxed text-[#5B6270]">
               {locale === 'hinglish'
-                ? 'Pura 1.5 GB model Google Colab ya Kaggle ke free cloud GPU par chalta hai. Aapke phone/APK se sirf text aur chhota voice sample jata hai aur seconds mein Hindi cloned WAV file wapas aa jati hai — zero API key, zero token limit.'
-                : 'The entire model runs on free Google Colab or Kaggle cloud GPUs—zero heavy downloads on your phone, zero API keys, and Hindi-only voice cloning.'}
+                ? 'Pura 1.5 GB model Google Colab ya Kaggle ke free cloud GPU par chalta hai. Aapke phone/APK se sirf text aur chhota voice sample jata hai aur seconds mein Hindi + English cloned WAV file wapas aa jati hai — zero API key, zero token limit.'
+                : 'The entire model runs on free Google Colab or Kaggle cloud GPUs—zero heavy downloads on your phone, zero API keys, and unlimited Hindi + English voice cloning.'}
             </p>
             <button
               type="button"
