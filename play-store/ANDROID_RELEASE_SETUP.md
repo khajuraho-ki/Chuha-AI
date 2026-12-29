@@ -34,9 +34,9 @@ In GitHub, open Settings → Secrets and variables → Actions → New repositor
 3. `ANDROID_KEY_ALIAS` — `chuha-ai-upload` (or the alias you actually used).
 4. `ANDROID_KEY_PASSWORD` — the key password.
 
-Then run Actions → Build Android AAB & APK (Play Store) → Run workflow. Use a new, higher version code for every Play Store update. Download the `Chuha-AI-AAB` artifact and confirm the output is the signed `Chuha-AI-release.aab`.
+Then run Actions → Build Signed Android AAB (manual release only) → Run workflow. Use a new, higher version code for every Play Store update. Download the artifact named `Chuha-AI-v...-AAB`.
 
-If secrets are absent, the workflow deliberately creates a debug APK and an unsigned AAB for testing only. Do not upload that AAB to Play Console.
+If any signing secret is missing, the workflow stops and does not create an unsigned AAB or APK.
 
 ## Digital Asset Links
 This Capacitor app does not currently declare Android App Links intent filters, so a signing fingerprint is not required for the present build. `public/.well-known/assetlinks.json` is an empty valid JSON list rather than a fake certificate fingerprint. If verified App Links are added later, publish the exact SHA-256 fingerprint from Play Console → App integrity at the domain root and add the matching Android intent filter.
