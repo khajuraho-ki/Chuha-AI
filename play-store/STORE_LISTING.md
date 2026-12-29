@@ -2,16 +2,16 @@
 
 ## App Details
 - **App Name (max 30 chars):** `Chuha AI`
-- **Package ID:** `app.motionframe.studio` (kept stable for Android update compatibility)
+- **Package ID:** `app.ChuhaAI.studio`
 - **Default Language:** English (India); add Hindi translation in Play Console
 - **App Category:** Video Players & Editors
 - **Free or Paid:** Free
 
 ## Short Description (max 80 chars)
-`Create 2D animated videos and Hindi/English voiceovers or clones in one app.`
+`Create 2D animated videos with Hindi voice cloning and text-to-voice tools.`
 
 ## Full Description
-Turn your ideas into animated videos with studio-quality Hindi and English voiceovers using **Chuha AI**.
+Turn your ideas into animated videos with Hindi voice cloning and text-to-voice tools using **Chuha AI**.
 
 This single Android app combines two full creator studios:
 
@@ -23,7 +23,7 @@ This single Android app combines two full creator studios:
 - Export ready-to-share videos and save projects locally on your device.
 
 2. **Svara Studio (Dedicated Voice Tab — All 5 Tabs Included)**
-- **Clone Studio:** Create unlimited Hindi and English voice clones via cloud GPU endpoints (0 MB heavy model download on your phone).
+- **Clone Studio:** Generate Hindi voice clones through a user-selected cloud GPU endpoint. No voice-cloning model is downloaded to the phone; reference audio and text are sent to the selected cloud service.
 - **Text to Voice:** Built-in device speech synthesis with pitch, speed, volume controls, voice auditioning, WAV capture, and SRT subtitles.
 - **My Voices:** Record or import voice samples, analyze vocal pitch and tonal balance, and store reusable profiles locally in IndexedDB.
 - **Recording Booth:** Read scripts on an auto-scrolling teleprompter with live mic visualization and studio mastering (EQ presets, warmth, presence, high-pass, normalize, compress).
