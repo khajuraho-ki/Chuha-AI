@@ -43,7 +43,7 @@ jobs:
 
       - name: Build
         env:
-          VITE_BASE: /MotionFrame-2D/
+          VITE_BASE: /Chuha-AI/
         run: npm run build
 
       # Refresh the Android app's embedded web assets without building an APK/AAB.
