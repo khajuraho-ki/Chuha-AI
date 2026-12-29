@@ -9,7 +9,7 @@ if [ -f "$KEYSTORE" ]; then
   exit 1
 fi
 
-echo "Generating release keystore for app.motionframe.studio..."
+echo "Generating release keystore for Chuha AI (app.ChuhaAI.studio)..."
 keytool -genkeypair -v \
   -keystore "$KEYSTORE" \
   -keyalg RSA \
@@ -18,8 +18,9 @@ keytool -genkeypair -v \
   -alias "$ALIAS"
 
 echo ""
-echo "=== 1) Copy this SHA-256 fingerprint into public/.well-known/assetlinks.json ==="
+echo "=== Optional: SHA-256 signing certificate fingerprint ==="
 keytool -list -v -keystore "$KEYSTORE" -alias "$ALIAS" | grep -i "SHA256:"
+echo "Do not add this fingerprint to assetlinks.json unless verified Android App Links are configured."
 
 echo ""
 echo "=== 2) Save this Base64 value as GitHub Secret ANDROID_KEYSTORE_BASE64 ==="
