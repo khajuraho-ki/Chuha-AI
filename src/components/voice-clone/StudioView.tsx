@@ -103,7 +103,7 @@ export function StudioView({
       return '';
     }
   });
-  const [cloneLang, setCloneLang] = useState<'auto' | 'hi' | 'en'>('auto');
+  const cloneLang = 'hi' as const;
   const [expressiveness, setExpressiveness] = useState(0.5);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [isTestingUrl, setIsTestingUrl] = useState(false);
@@ -712,28 +712,9 @@ export function StudioView({
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 p-0.5 rounded-md bg-[#F0F2F5]">
-                {(
-                  [
-                    ['auto', 'Auto'],
-                    ['hi', 'Hindi'],
-                    ['en', 'English'],
-                  ] as const
-                ).map(([code, label]) => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => setCloneLang(code)}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
-                      cloneLang === code
-                        ? 'bg-white text-[#121417] shadow-sm'
-                        : 'text-[#5B6270] hover:text-[#121417]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <span className="rounded-md bg-[#E9F5EF] px-3 py-1.5 text-xs font-semibold text-[#176B45]">
+                Hindi Voice Cloner
+              </span>
             </div>
 
             {/* Primary Action Bar */}
