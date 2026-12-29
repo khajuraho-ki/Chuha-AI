@@ -1,1 +1,1 @@
-if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/MotionFrame-2D/sw.js', { scope: '/MotionFrame-2D/' })})}
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/Chuha-AI/sw.js', { scope: '/Chuha-AI/' })})}

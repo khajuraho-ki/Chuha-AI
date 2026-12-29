@@ -87,7 +87,7 @@
         <span>Chuha AI</span>
       </a>
       <h1>Privacy Policy</h1>
-      <div class="updated">Last updated: December 22, 2026</div>
+      <div class="updated">Last updated: December 29, 2026</div>
 
       <section>
         <h2>1. Overview</h2>
@@ -101,10 +101,7 @@
       <section>
         <h2>2. Data Stored Locally on Your Device</h2>
         <p>
-          Your animation projects, learned scene templates, custom vector assets, and cloned voice
-          acoustic profiles (pitch and tone metrics — not raw recordings) are stored locally in your
-          browser or app storage (<code>localStorage</code> / cache). We do not store your projects
-          on our servers.
+          Your animation projects, learned scene templates, custom vector assets, voice profiles, and recorded reference samples are stored locally in your browser or app storage (including IndexedDB and cache). When you request Hindi Voice Cloning, the selected reference sample and script are also sent to the cloud endpoint you choose, as explained below. We do not store your projects on our own servers.
         </p>
       </section>
 
@@ -121,8 +118,7 @@
           </li>
           <li>
             <strong>Microphone (<code>RECORD_AUDIO</code>):</strong> used in Svara Studio to record
-            your voice locally for voice profiles and narration. Audio samples are analyzed directly
-            on your device and are never uploaded to external servers.
+            your voice locally for voice profiles and narration. Voice samples and the text to be spoken are sent over HTTPS to the cloud voice-cloning service you choose when you request Hindi voice cloning. Do not upload recordings unless you have the right and consent to use that voice. The selected service may process or retain submitted data under its own terms and privacy policy.
           </li>
           <li>
             <strong>Audio &amp; Video Storage (<code>READ_MEDIA_AUDIO</code>,
@@ -135,10 +131,7 @@
       <section>
         <h2>4. Optional Online Features</h2>
         <p>
-          Core scene creation, offline Browser AI, video rendering, and the offline Voice Cloner run
-          on your device. If you explicitly use optional online features such as Cloud AI scene
-          direction or Text-to-Speech synthesis, the text prompt you submit is sent over HTTPS only
-          to generate that response and is not linked to a personal account.
+          Core scene editing, local project storage, audio mastering, and device Text-to-Voice features run on your device. Hindi Voice Cloning uses a cloud service: when you start a clone, the reference voice sample and script are sent over HTTPS to the cloud endpoint you selected (or the public demo endpoint, if selected). Cloud processing is not performed locally, and the service provider's own privacy and retention terms apply. Online AI scene direction may also send the prompt you submit to its configured provider.
         </p>
       </section>
 
