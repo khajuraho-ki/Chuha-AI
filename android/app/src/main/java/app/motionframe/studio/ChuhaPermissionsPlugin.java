@@ -1,4 +1,4 @@
-package app.motionframe.studio;
+package app.ChuhaAI.studio;
 
 import android.Manifest;
 import android.content.Context;
