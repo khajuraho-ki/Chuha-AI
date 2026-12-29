@@ -1,8 +1,8 @@
 # Chuha AI — Android App & Google Play Store Guide
 
-Ab **Chuha AI** (2D Video Studio + full **Svara Studio** voice suite) **Google Play Store publishing** ke liye poori tarah ready hai:
+Ab **Chuha AI** (2D Video Studio + full **Svara Studio** voice suite) **Google Play Store publishing** ke liye Play Store release preparation mein hai; final signed AAB aur Play Console review abhi baaki hain:
 
-- **GitHub Actions AAB & APK Workflow:** `.github/workflows/android-build.yml` (1 click me `.aab` + `.apk` build karta hai!)
+- **GitHub Actions AAB Workflow:** `.github/workflows/android-build.yml` (manual trigger only; signed `.aab` only; no automatic APK builds)
 - **GitHub Pages Web Workflow:** `.github/workflows/deploy.yml`
 - **PWA Manifest + Service Worker:** `vite-plugin-pwa` (offline ready, standalone app)
 - **App Icons & Play Store Feature Graphic (Chuha AI Mouse Mascot):**
@@ -26,9 +26,8 @@ Ab **Chuha AI** (2D Video Studio + full **Svara Studio** voice suite) **Google P
    - `ANDROID_KEYSTORE_PASSWORD`
    - `ANDROID_KEY_ALIAS`
    - `ANDROID_KEY_PASSWORD`
-3. Ab jab bhi aap code GitHub ke `main` ya `master` branch par **push** karenge (ya `v1.0.0` jaisa tag push karenge), **Actions** apne aap signed **`.aab`** aur **`.apk`** bana dega (`versionCode` automatic `run_number` se badh jayega). Manual trigger (`Actions → Run workflow`) bhi available hai.
-4. Actions run ke **Artifacts** se signed **`Chuha-AI-v...-AAB`** download karke seedha **Google Play Console** par upload kar dein, aur **`APK`** apne phone par install karke test karein!
-   (Agar signing secrets set nahi hain, toh build fail nahi hoga — test ke liye debug APK aur unsigned AAB mil jayega.)
+3. Build sirf zarurat par manually chalayein: **Actions → Build Signed Android AAB (manual release only) → Run workflow**. Har Play Store update ke liye higher `versionCode` dein. Workflow Android API 36 target karta hai aur APK nahi banata.
+4. Actions run ke **Artifacts** se signed **`Chuha-AI-v...-AAB`** download karein. Signing secrets missing hone par workflow fail hoga aur unsigned AAB nahi banayega.
 
 ## Google AdMob Connect Karna (Play Store Release se Pehle)
 
@@ -36,7 +35,7 @@ App me **Google AdMob** (`@capacitor-community/admob` v7) pehle se integrate hai
 
 Apne real AdMob account se connect karne ke liye:
 
-1. [apps.admob.com](https://apps.admob.com/) par jayein → **Apps → Add app → Android** (`Chuha AI`, package `app.motionframe.studio`).
+1. [apps.admob.com](https://apps.admob.com/) par jayein → **Apps → Add app → Android** (`Chuha AI`, package `app.ChuhaAI.studio`).
 2. **Ad units** me 3 ad units banayein:
    - **Banner**
    - **Interstitial**
