@@ -23,7 +23,7 @@ keytool -list -v -keystore "$KEYSTORE" -alias "$ALIAS" | grep -i "SHA256:"
 echo "Do not add this fingerprint to assetlinks.json unless verified Android App Links are configured."
 
 echo ""
-echo "=== 2) Save this Base64 value as GitHub Secret ANDROID_KEYSTORE_BASE64 ==="
+echo "=== Save this Base64 value as GitHub Secret ANDROID_KEYSTORE_BASE64 ==="
 if base64 --help 2>&1 | grep -q -- "-w"; then
   base64 -w 0 "$KEYSTORE"
 else
