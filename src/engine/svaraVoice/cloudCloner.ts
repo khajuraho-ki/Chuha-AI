@@ -2,6 +2,7 @@ import { Client, handle_file } from '@gradio/client';
 import {
   convertBlobToWav,
   decodeBlobToAudioBuffer,
+  detectScriptLanguage,
   encodeWavBlob,
   masterAudioToWav,
 } from './audioEngine';
@@ -29,7 +30,7 @@ export interface CloudCloneResult {
 export const DEFAULT_PUBLIC_SPACE = 'ResembleAI/Chatterbox-Multilingual-TTS';
 
 /**
- * Split Hindi narration scripts cleanly at sentence boundaries
+ * Split long Hindi/English narration scripts cleanly at sentence boundaries
  * so cloud GPU generation stays fast, crisp, and never truncates.
  */
 export function splitScriptChunks(text: string, maxChars = 240): string[] {
@@ -191,7 +192,7 @@ async function stitchBuffers(buffers: AudioBuffer[], pauseMs = 280): Promise<Blo
 async function cloneChunk(
   client: Client,
   text: string,
-  lang: 'hi',
+  lang: 'hi' | 'en',
   refFile: File,
   expressiveness: number,
   origin?: string,
@@ -250,7 +251,7 @@ export async function generateVoiceOnCloud(options: {
   profile: VoiceProfile;
   mode: CloudMode;
   customUrl?: string;
-  languageOverride?: 'hi';
+  languageOverride?: 'auto' | 'hi' | 'en';
   expressiveness: number;
   mastering: MasteringSettings;
   onProgress: (ev: CloudProgressEvent) => void;
@@ -260,6 +261,7 @@ export async function generateVoiceOnCloud(options: {
     profile,
     mode,
     customUrl,
+    languageOverride = 'auto',
     expressiveness,
     mastering,
     onProgress,
@@ -275,8 +277,9 @@ export async function generateVoiceOnCloud(options: {
     throw new Error('Script khali hai.');
   }
 
-  // Voice Cloner is intentionally Hindi-only. Never select or request an English voice model.
-  const lang: 'hi' = 'hi';
+  const detected = detectScriptLanguage(script);
+  const lang: 'hi' | 'en' =
+    languageOverride === 'auto' ? (detected.startsWith('hi') ? 'hi' : 'en') : languageOverride;
 
   onProgress({
     stage: 'preparing',
@@ -336,10 +339,10 @@ export async function generateVoiceOnCloud(options: {
 
 /**
  * Single ready-to-run cell for Google Colab (Free T4 GPU) or Kaggle (30 hrs/week free GPU).
- * Zero API keys, zero tokens, zero downloads on mobile, supports Hindi only!
+ * Zero API keys, zero tokens, zero downloads on mobile, supports Hindi & English!
  */
 export function getFreeCloudServerPython(): string {
-  return `# Svara Studio — FREE Unlimited Cloud Voice Clone Server (Hindi only)
+  return `# Svara Studio — FREE Unlimited Cloud Voice Clone Server (Hindi + English)
 # Google Colab: Runtime -> Change runtime type -> T4 GPU -> Run this cell
 # Kaggle: Settings -> Accelerator -> GPU T4 x2 -> Internet ON -> Run this cell
 # Zero API key · Zero tokens · 0 MB download on your mobile phone!
@@ -351,11 +354,12 @@ import torch
 from chatterbox.mtl_tts import ChatterboxMultilingualTTS
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
-print(f"Loading Hindi-capable Chatterbox model on cloud {device} (0 MB on your phone)...")
+print(f"Loading Chatterbox Multilingual on cloud {device} (0 MB on your phone)...")
 model = ChatterboxMultilingualTTS.from_pretrained(device=device)
 
 def generate_tts_audio(
     text_input,
+    language_id="hi",
     audio_prompt_path_input=None,
     exaggeration_input=0.5,
     temperature_input=0.75,
@@ -366,7 +370,7 @@ def generate_tts_audio(
         torch.manual_seed(int(seed_num_input))
     wav = model.generate(
         text_input,
-        language_id="hi",
+        language_id=language_id,
         audio_prompt_path=audio_prompt_path_input,
         exaggeration=float(exaggeration_input),
         temperature=float(temperature_input),
@@ -377,6 +381,7 @@ def generate_tts_audio(
 with gr.Blocks(title="Svara Studio Free Cloud Voice Clone") as demo:
     gr.Markdown("## Svara Studio Cloud Server Running! Copy the gradio.live link below.")
     text_in = gr.Textbox(label="Text")
+    lang_in = gr.Dropdown(["hi", "en"], value="hi", label="Language")
     ref_in = gr.Audio(type="filepath", label="Reference Voice")
     exag_in = gr.Slider(0.0, 1.0, value=0.5, label="Exaggeration")
     temp_in = gr.Slider(0.1, 1.5, value=0.75, label="Temperature")
@@ -386,7 +391,7 @@ with gr.Blocks(title="Svara Studio Free Cloud Voice Clone") as demo:
     audio_out = gr.Audio(label="Cloned Voice")
     btn.click(
         fn=generate_tts_audio,
-        inputs=[text_in, ref_in, exag_in, temp_in, seed_in, cfg_in],
+        inputs=[text_in, lang_in, ref_in, exag_in, temp_in, seed_in, cfg_in],
         outputs=audio_out,
         api_name="generate_tts_audio",
     )
@@ -433,7 +438,7 @@ export function buildColabNotebookBlob(): Blob {
           '2. Click **Run** on the code cell below (takes ~2 minutes first time).\n',
           '3. Copy the printed **`https://xxxx.gradio.live`** link and paste it into **Svara Studio → Cloud Server URL**.\n',
           '\n',
-          'Supports **Hindi only**, **0 MB download on mobile**, **zero API key**, and **unlimited voice cloning**!',
+          'Supports **Hindi + English**, **0 MB download on mobile**, **zero API key**, and **unlimited voice cloning**!',
         ],
       },
       {
