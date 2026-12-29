@@ -196,8 +196,8 @@ export function VoiceClonerPanel({
               </div>
               <div className="text-[11px] text-[#5B6270]">
                 {locale === 'hinglish'
-                  ? 'Hindi + English voice cloning, TTS, recording booth aur WAV mastering'
-                  : 'Hindi + English voice cloning, TTS, recording booth, and WAV mastering'}
+                  ? 'Hindi voice cloning, Text-to-Voice, recording booth aur WAV mastering'
+                  : 'Hindi voice cloning, Text-to-Voice, recording booth, and WAV mastering'}
               </div>
             </div>
 
