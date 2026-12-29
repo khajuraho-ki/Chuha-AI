@@ -3,7 +3,7 @@
 ## App Details
 - **App Name (max 30 chars):** `Chuha AI`
 - **Package ID:** `app.ChuhaAI.studio`
-- **Default Language:** English (India); add Hindi translation in Play Console
+- **Default Language:** Hindi (India); add English translation in Play Console
 - **App Category:** Video Players & Editors
 - **Free or Paid:** Free
 
