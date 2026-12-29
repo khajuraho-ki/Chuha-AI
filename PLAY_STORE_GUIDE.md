@@ -18,7 +18,11 @@ Ab **Chuha AI** (2D Video Studio + full **Svara Studio** voice suite) **Google P
 - **Google Play TWA & Capacitor Config:** `twa-manifest.json`, `public/.well-known/assetlinks.json`, `capacitor.config.json`
 - **Release Keystore Helper:** `scripts/generate-keystore.sh`
 
-## Personal Developer Account — testing requirement\n\nAgar aapka Personal developer account 13 November 2023 ke baad create hua hai, to Production access apply karne se pehle Closed testing me kam-se-kam 12 testers ko lagatar 14 din opted-in rehna hoga. Internal testing is requirement ka replacement nahi hai. Play Console ki current eligibility screen ko final authority maanein.\n\n## Signed Release `.aab` (Google Play Store upload ke liye)
+## Personal Developer Account — testing requirement
+
+Agar aapka Personal developer account 13 November 2023 ke baad create hua hai, to Production access apply karne se pehle Closed testing me kam-se-kam 12 testers ko lagatar 14 din opted-in rehna hoga. Internal testing is requirement ka replacement nahi hai. Play Console ki current eligibility screen ko final authority maanein.
+
+## Signed Release `.aab` (Google Play Store upload ke liye)
 
 1. Apne computer par `bash scripts/generate-keystore.sh` chalayein → release `.jks` keystore banega.
 2. GitHub repo → **Settings → Secrets and variables → Actions** me ye 4 secrets add karein:
@@ -29,7 +33,9 @@ Ab **Chuha AI** (2D Video Studio + full **Svara Studio** voice suite) **Google P
 3. Build sirf zarurat par manually chalayein: **Actions → Build Signed Android AAB (manual release only) → Run workflow**. Har Play Store update ke liye higher `versionCode` dein. Workflow Android API 36 target karta hai aur APK nahi banata.
 4. Actions run ke **Artifacts** se signed **`Chuha-AI-v...-AAB`** download karein. Signing secrets missing hone par workflow fail hoga aur unsigned AAB nahi banayega.
 
-## Google AdMob Connect Karna (Play Store Release se Pehle)\n\nOwner ne app me ads rakhne ki pushti ki hai. Is waqt repository config Google ke TEST Ad Unit IDs aur TEST App ID par fallback karti hai. Ye development/testing ke liye hain, production monetization ke liye nahi. Real AdMob account aur real IDs ke bina production AAB upload na karein.
+## Google AdMob Connect Karna (Play Store Release se Pehle)
+
+Owner ne app me ads rakhne ki pushti ki hai. Is waqt repository config Google ke TEST Ad Unit IDs aur TEST App ID par fallback karti hai. Ye development/testing ke liye hain, production monetization ke liye nahi. Real AdMob account aur real IDs ke bina production AAB upload na karein.
 
 App me **Google AdMob** (`@capacitor-community/admob` v7) pehle se integrate hai (Banner + policy-safe cooldown wala Interstitial + Rewarded helper). Default me Google ke **Test Ad IDs** lage hain taaki testing me account ban na ho.
 
