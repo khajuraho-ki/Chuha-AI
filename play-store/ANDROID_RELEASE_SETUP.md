@@ -1,6 +1,6 @@
 # Chuha AI — Android release setup
 
-The Android application uses Capacitor. The stable Android application ID is `app.motionframe.studio`; do not change it for a display-name-only rebrand because that would make Google Play treat it as a different app.
+The Android application uses Capacitor. The stable Android application ID is `app.ChuhaAI.studio`; do not change it for a display-name-only rebrand because that would make Google Play treat it as a different app.
 
 ## Display name
 The display name is `Chuha AI`. It is configured in:
@@ -11,9 +11,9 @@ The display name is `Chuha AI`. It is configured in:
 - `play-store/STORE_LISTING.md`
 
 ## Build workflow
-The GitHub Actions workflow installs Android SDK platform 35, build-tools 35.0.0 and platform-tools. It runs the knowledge, lexicon, scene-generation and TypeScript checks, then builds the web app and syncs Capacitor.
+The GitHub Actions workflow installs Android SDK platform 36, build-tools 36.0.0 and platform-tools. It runs the knowledge, lexicon, scene-generation and TypeScript checks, then builds the web app and syncs Capacitor.
 
-A debug APK can be built without signing secrets for device testing. An unsigned AAB is not accepted by Google Play.
+The workflow is manual-only and creates a signed AAB. It does not build APKs automatically. Configure all upload-keystore secrets before running it; an unsigned AAB is not accepted by Google Play.
 
 ## Required GitHub Actions secrets for a Play Store release
 Create a private upload keystore on a trusted computer and back it up securely. Never commit the keystore or passwords to this repository.
@@ -42,8 +42,8 @@ If secrets are absent, the workflow deliberately creates a debug APK and an unsi
 This Capacitor app does not currently declare Android App Links intent filters, so a signing fingerprint is not required for the present build. `public/.well-known/assetlinks.json` is an empty valid JSON list rather than a fake certificate fingerprint. If verified App Links are added later, publish the exact SHA-256 fingerprint from Play Console → App integrity at the domain root and add the matching Android intent filter.
 
 ## Privacy and Play Console
-- Privacy policy: https://khajuraho-ki.github.io/MotionFrame-2D/privacy-policy.html
-- Data deletion instructions: https://khajuraho-ki.github.io/MotionFrame-2D/delete-data.html
+- Privacy policy: https://khajuraho-ki.github.io/Chuha-AI/privacy-policy.html
+- Data deletion instructions: https://khajuraho-ki.github.io/Chuha-AI/delete-data.html
 - Contact: shivprasadkushwaha870@gmail.com
 
 Complete the Play Console Data safety form from the final production app's actual network behavior and included SDKs. The store listing draft is not a substitute for the Play Console declaration.
