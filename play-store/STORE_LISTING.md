@@ -36,7 +36,7 @@ This single Android app combines two full creator studios:
 - Phone screenshots: capture 2-8 screenshots from the final Android build (include both Video Studio and Svara Studio tabs).
 
 ## Privacy & Data Safety
-- **Privacy Policy:** `https://<YOUR-DOMAIN>/privacy-policy.html`
-- **Data Deletion Instructions:** `https://<YOUR-DOMAIN>/delete-data.html`
+- **Privacy Policy:** `https://khajuraho-ki.github.io/Chuha-AI/privacy-policy.html`
+- **Data Deletion Instructions:** `https://khajuraho-ki.github.io/Chuha-AI/delete-data.html`
 - **Account creation:** No account creation required.
 - **Permissions:** `INTERNET` (for optional AI director and cloud voice cloning), `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` (optional, for Svara Studio mic recording and voice profiles).
