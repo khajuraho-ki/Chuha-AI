@@ -1,4 +1,4 @@
-package app.motionframe.studio;
+package app.ChuhaAI.studio;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
