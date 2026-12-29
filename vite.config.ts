@@ -20,7 +20,7 @@ export default defineConfig(() => {
           name: 'Chuha AI',
           short_name: 'Chuha AI',
           description:
-            'Create 2D animated videos and Hindi/English voiceovers or voice clones in one app.',
+            'Create 2D animated videos with Hindi voice cloning and text-to-voice tools.',
           theme_color: '#0D141E',
           background_color: '#0D141E',
           display: 'standalone',
