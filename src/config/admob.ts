@@ -32,12 +32,12 @@ export const ADMOB_CONFIG = {
    * Automatically stays in test mode whenever Google test Ad Unit IDs are used
    * so you never trigger invalid traffic while testing.
    */
-  isTesting: envTestingFlag === 'false' ? false : envTestingFlag === 'true' || isUsingTestUnitIds,
+  isTesting: isUsingTestUnitIds || envTestingFlag === 'true',
   /**
    * Minimum gap between two full-screen interstitial ads (ms).
-   * Showing full-screen ads on literally every click violates Google AdMob &
-   * Play Store policy and can ban your AdMob account. 25s keeps ad frequency
-   * high while staying policy-safe.
+   * A cooldown is only a technical rate limit; it does not by itself make
+   * an ad placement or frequency policy-compliant. Review current AdMob rules
+   * and test placements in the final app before release.
    */
   interstitialCooldownMs: 25_000,
   /**
