@@ -1,12 +1,6 @@
-name: Build Signed Android AAB & APK (Play Store)
+name: Build Signed Android AAB (manual release only)
 
 on:
-  push:
-    branches:
-      - main
-      - master
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version_name:
@@ -47,8 +41,8 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK Platform 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Install Android SDK Platform 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Install npm dependencies
         run: npm install --legacy-peer-deps
@@ -125,13 +119,13 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/release.jks
             echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "Release keystore decoded — building SIGNED AAB & APK."
+            echo "Release keystore decoded — building SIGNED AAB."
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Signing secrets missing (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Building unsigned AAB & debug APK."
+            echo "::warning::Signing secrets missing (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). No unsigned Play Store artifacts will be created."
           fi
 
-      - name: Build Android AAB and APK
+      - name: Build signed Android App Bundle (AAB)
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.signed == 'true' && 'release.jks' || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -141,9 +135,10 @@ jobs:
           chmod +x android/gradlew
           cd android
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            ./gradlew bundleRelease assembleRelease --no-daemon
+            ./gradlew bundleRelease --no-daemon
           else
-            ./gradlew bundleRelease assembleDebug --no-daemon
+            echo "::error::Release signing secrets are required for a Play Store AAB."
+            exit 1
           fi
 
       - name: Remove temporary keystore file
@@ -157,15 +152,6 @@ jobs:
           path: android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
 
-      - name: Upload installable APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Chuha-AI-v${{ steps.version.outputs.name }}-code${{ steps.version.outputs.code }}-APK
-          path: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
       - name: Write build summary
         run: |
           {
@@ -174,8 +160,8 @@ jobs:
             if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
               echo "- **Signing:** SIGNED (Play Store upload ke liye ready)"
             else
-              echo "- **Signing:** UNSIGNED (Debug APK + Unsigned AAB)"
-              echo "- Signed build ke liye GitHub Secrets me add karein: \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
+              echo "- **Signing:** NOT SIGNED — build stopped"
+              echo "- Build ke liye GitHub Secrets me add karein: \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
