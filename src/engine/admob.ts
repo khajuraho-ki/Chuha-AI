@@ -89,19 +89,17 @@ export async function initAdMob(): Promise<void> {
   appStartedAt = Date.now();
   initPromise = (async () => {
     try {
+      // UMP consent must be checked before initializing or requesting ads.
+      // If consent cannot be confirmed, keep the app usable but do not request ads.
+      let consent = await AdMob.requestConsentInfo();
+      if (consent.isConsentFormAvailable && consent.status === 'REQUIRED') {
+        consent = await AdMob.showConsentForm();
+      }
+      if (!consent.canRequestAds) return;
+
       await AdMob.initialize({
         initializeForTesting: ADMOB_CONFIG.isTesting,
       });
-
-      // Best-effort UMP consent check for EU/EEA users
-      try {
-        const consent = await AdMob.requestConsentInfo();
-        if (consent.isConsentFormAvailable && consent.status === 'REQUIRED') {
-          await AdMob.showConsentForm();
-        }
-      } catch {
-        // Proceed gracefully if consent form is unavailable/not configured
-      }
 
       await registerListeners();
       initialized = true;
@@ -246,6 +244,15 @@ export async function showRewardedAd(): Promise<{ rewarded: boolean; shown: bool
   } finally {
     await rewardHandle?.remove().catch(() => {});
     void preloadRewarded();
+  }
+}
+
+export async function showAdPrivacyOptionsForm(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await AdMob.showPrivacyOptionsForm();
+  } catch {
+    // The form may be unavailable until a privacy message is configured in AdMob.
   }
 }
 
