@@ -1,4 +1,4 @@
-name: Build Signed Android AAB (manual release only)
+name: Build Signed Android AAB and APK (manual release only)
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: false
         default: '1.0.0'
       version_code:
-        description: 'App versionCode (integer, increase for every Play Store upload)'
+        description: 'Optional manual versionCode override; blank keeps android/app/build.gradle value'
         required: false
         default: ''
 
@@ -78,19 +78,23 @@ jobs:
           npm run build
           npx cap sync android
 
-      - name: Resolve and update versionCode and versionName
+      - name: Resolve fixed versionCode and update versionName only
         id: version
         env:
           INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ -n "$INPUT_VERSION_CODE" ]; then
             VERSION_CODE="$INPUT_VERSION_CODE"
           else
-            VERSION_CODE="$RUN_NUMBER"
+            VERSION_CODE=$(grep -oP 'versionCode \K[0-9]+' android/app/build.gradle | head -n 1)
+          fi
+
+          if ! [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::versionCode must be a positive integer."
+            exit 1
           fi
 
           if [ -n "$INPUT_VERSION_NAME" ]; then
@@ -126,7 +130,7 @@ jobs:
             echo "::warning::Signing secrets missing (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). No unsigned Play Store artifacts will be created."
           fi
 
-      - name: Build signed Android App Bundle (AAB)
+      - name: Build signed Android App Bundle (AAB) and APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.signed == 'true' && 'release.jks' || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -136,7 +140,7 @@ jobs:
           chmod +x android/gradlew
           cd android
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            ./gradlew bundleRelease --no-daemon
+            ./gradlew bundleRelease assembleRelease --no-daemon
           else
             echo "::error::Release signing secrets are required for a Play Store AAB."
             exit 1
@@ -146,11 +150,13 @@ jobs:
         if: always()
         run: rm -f android/app/release.jks
 
-      - name: Upload Play Store AAB artifact
+      - name: Upload Play Store AAB and installable APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Chuha-AI-v${{ steps.version.outputs.name }}-code${{ steps.version.outputs.code }}-AAB
-          path: android/app/build/outputs/bundle/release/*.aab
+          name: Chuha-AI-v${{ steps.version.outputs.name }}-code${{ steps.version.outputs.code }}-Android
+          path: |
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Write build summary
@@ -159,7 +165,8 @@ jobs:
             echo "## Chuha AI Android Build"
             echo "- **Version:** \`${{ steps.version.outputs.name }}\` (versionCode \`${{ steps.version.outputs.code }}\`)"
             if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-              echo "- **Signing:** SIGNED (Play Store upload ke liye ready)"
+              echo "- **Signing:** SIGNED"
+              echo "- **Outputs:** Play Store AAB + installable APK"
             else
               echo "- **Signing:** NOT SIGNED — build stopped"
               echo "- Build ke liye GitHub Secrets me add karein: \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
