@@ -147,8 +147,9 @@ export function PermissionsModal({ onComplete }: PermissionsModalProps) {
           })}
 
           <p className="pt-1 text-[11px] leading-relaxed text-slate-400">
-            Aapki voice recordings aur videos aapke phone par hi save rehte hain. Aap jab chahe
-            phone ki Settings se permission badal sakte hain.
+            Aapki recordings aur projects device par save hote hain. Agar aap Cloud Voice
+            Cloning chunte hain, to reference audio aur script chune hue cloud provider ko
+            processing ke liye bheje jaate hain. Aap phone ki Settings se permissions badal sakte hain.
           </p>
         </div>
 
