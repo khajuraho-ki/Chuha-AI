@@ -87,7 +87,7 @@
         <span>Chuha AI</span>
       </a>
       <h1>Privacy Policy</h1>
-      <div class="updated">Last updated: December 29, 2026</div>
+      <div class="updated">Last updated: December 30, 2026</div>
 
       <section>
         <h2>1. Overview</h2>
@@ -101,7 +101,7 @@
       <section>
         <h2>2. Data Stored Locally on Your Device</h2>
         <p>
-          Your animation projects, learned scene templates, custom vector assets, voice profiles, and recorded reference samples are stored locally in your browser or app storage (including IndexedDB and cache). When you request Hindi Voice Cloning, the selected reference sample and script are also sent to the cloud endpoint you choose, as explained below. We do not store your projects on our own servers.
+          Your animation projects, learned scene templates, custom vector assets, locally saved voice profiles, and recorded reference samples are stored in your browser or app storage (including IndexedDB and cache). If you use cloud Hindi Voice Cloning, the reference sample and script you submit are transmitted to the selected cloud endpoint for processing. We do not operate the cloud voice provider and do not control its independent retention practices.
         </p>
       </section>
 
@@ -121,9 +121,7 @@
             your voice locally for voice profiles and narration. Voice samples and the text to be spoken are sent over HTTPS to the cloud voice-cloning service you choose when you request Hindi voice cloning. Do not upload recordings unless you have the right and consent to use that voice. The selected service may process or retain submitted data under its own terms and privacy policy.
           </li>
           <li>
-            <strong>Audio &amp; Video Storage (<code>READ_MEDIA_AUDIO</code>,
-            <code>READ_MEDIA_VIDEO</code> / scoped storage on older Android):</strong> used to save
-            your exported 2D/MP4 videos and audio files and to import audio clips from your device.
+            <strong>Audio &amp; Video Storage (<code>READ_MEDIA_AUDIO</code> / scoped storage on older Android):</strong> used only when you import audio clips from your device. Exported videos and audio are saved through the system download flow.
           </li>
         </ul>
       </section>
@@ -131,7 +129,7 @@
       <section>
         <h2>4. Optional Online Features</h2>
         <p>
-          Core scene editing, local project storage, audio mastering, and device Text-to-Voice features run on your device. Hindi Voice Cloning uses a cloud service: when you start a clone, the reference voice sample and script are sent over HTTPS to the cloud endpoint you selected (or the public demo endpoint, if selected). Cloud processing is not performed locally, and the service provider's own privacy and retention terms apply. Online AI scene direction may also send the prompt you submit to its configured provider.
+          Core scene editing, local project storage, audio mastering, and device Text-to-Voice features run on your device. Hindi Voice Cloning uses a cloud service: when you start a clone, the reference voice sample and script are sent over HTTPS to the cloud endpoint you selected (or the public demo endpoint, if selected). Cloud processing is not performed locally, and the service provider's own privacy and retention terms apply. The optional Cloud GPU Video feature sends the prompt and generation settings to the Gradio endpoint URL you configure; that endpoint operator may process or retain the request under its own terms. Online AI scene direction may also send the prompt you submit to its configured provider.
         </p>
       </section>
 
@@ -140,8 +138,9 @@
         <p>
           We do not sell your personal files, prompts, or voice samples to third parties. The
           Android app may display banner, interstitial, or rewarded ads served by
-          <strong>Google AdMob</strong>. Google AdMob may collect your device's Advertising ID,
-          basic diagnostic data, and ad interaction metrics to serve and measure ads in accordance
+          <strong>Google AdMob</strong>. Google Mobile Ads / AdMob and its service providers may collect or process device identifiers
+          (including Advertising ID where available), app and ad interaction information, and
+          diagnostic information to provide, measure, and protect advertising, in accordance
           with <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google's Privacy Policy</a>.
           You can reset or limit ad personalization anytime in your Android device settings.
         </p>
@@ -150,8 +149,9 @@
       <section>
         <h2>6. Deleting Your Data</h2>
         <p>
-          You can remove all locally stored projects, cloned voices, and cached models at any time
-          by clearing site/app data in your device settings or uninstalling Chuha AI. See
+          You can remove locally stored projects, voice profiles, recordings, and cached files by clearing
+          the app/site data or uninstalling Chuha AI. Data already sent to a third-party cloud voice
+          provider must be handled under that provider's deletion process. See
           <a href="delete-data.html">Data Deletion Instructions</a>.
         </p>
       </section>

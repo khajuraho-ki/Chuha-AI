@@ -8,10 +8,10 @@
 - **Free or Paid:** Free
 
 ## Short Description (max 80 chars)
-`Create 2D animated videos with Hindi voice cloning and text-to-voice tools.`
+`Create 2D animated videos with Hindi voice and creator tools.`
 
 ## Full Description
-Turn your ideas into animated videos with Hindi voice cloning and text-to-voice tools using **Chuha AI**.
+Turn your ideas into animated videos with **Chuha AI**, a mobile creator app combining a 2D animation studio and voice tools.
 
 This single Android app combines two full creator studios:
 
@@ -23,11 +23,17 @@ This single Android app combines two full creator studios:
 - Export ready-to-share videos and save projects locally on your device.
 
 2. **Svara Studio (Dedicated Voice Tab — All 5 Tabs Included)**
-- **Clone Studio:** Generate Hindi voice clones through a user-selected cloud GPU endpoint. No voice-cloning model is downloaded to the phone; reference audio and text are sent to the selected cloud service.
+- **Clone Studio:** Use the available cloud-based Hindi voice-cloning workflow. When cloning is requested, the selected reference audio and script are sent to the configured cloud endpoint for processing; provider terms and retention practices apply.
 - **Text to Voice:** Built-in device speech synthesis with pitch, speed, volume controls, voice auditioning, WAV capture, and SRT subtitles.
 - **My Voices:** Record or import voice samples, analyze vocal pitch and tonal balance, and store reusable profiles locally in IndexedDB.
 - **Recording Booth:** Read scripts on an auto-scrolling teleprompter with live mic visualization and studio mastering (EQ presets, warmth, presence, high-pass, normalize, compress).
 - **Exports:** Play, preview waveforms, download WAV/SRT files, and apply any voiceover directly onto your active 2D animation scene with one tap.
+
+## Release blockers — complete before production upload
+- Replace all Google sample AdMob IDs with the real AdMob App ID and Banner / Interstitial / Rewarded ad unit IDs. The repository currently falls back to Google's test IDs; do not upload a production AAB with test IDs.
+- Keep AdMob test mode enabled during development and tester builds. Switch to live IDs and production mode only for the approved release build.
+- Verify the privacy policy, in-app disclosures, consent flow where required, and Play Console Data safety answers against the exact AdMob SDK and all other network features included in the release.
+- Do not claim that third-party cloud voice data is deleted by uninstalling the app; use the provider's deletion process.
 
 ## Graphics Checklist
 - App icon: `public/pwa-512x512.png` (Chuha AI mouse mascot logo)
@@ -38,5 +44,7 @@ This single Android app combines two full creator studios:
 ## Privacy & Data Safety
 - **Privacy Policy:** `https://khajuraho-ki.github.io/Chuha-AI/privacy-policy.html`
 - **Data Deletion Instructions:** `https://khajuraho-ki.github.io/Chuha-AI/delete-data.html`
-- **Account creation:** No account creation required.
+- **Account creation:** No Chuha AI account creation required.
+- **Ads:** Yes — the Android app includes Google AdMob advertising. The Play Console listing must be marked “Contains ads”.
+- **Advertising ID:** The Android manifest declares `com.google.android.gms.permission.AD_ID`; complete the Data safety declaration based on the final AdMob SDK version and its actual behavior.
 - **Permissions:** `INTERNET` (for optional AI director and cloud voice cloning), `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` (optional, for Svara Studio mic recording and voice profiles).

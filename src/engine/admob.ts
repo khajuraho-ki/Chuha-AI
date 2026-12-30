@@ -89,19 +89,17 @@ export async function initAdMob(): Promise<void> {
   appStartedAt = Date.now();
   initPromise = (async () => {
     try {
+      // UMP consent must be checked before initializing or requesting ads.
+      // If consent cannot be confirmed, keep the app usable but do not request ads.
+      let consent = await AdMob.requestConsentInfo();
+      if (consent.isConsentFormAvailable && consent.status === 'REQUIRED') {
+        consent = await AdMob.showConsentForm();
+      }
+      if (!consent.canRequestAds) return;
+
       await AdMob.initialize({
         initializeForTesting: ADMOB_CONFIG.isTesting,
       });
-
-      // Best-effort UMP consent check for EU/EEA users
-      try {
-        const consent = await AdMob.requestConsentInfo();
-        if (consent.isConsentFormAvailable && consent.status === 'REQUIRED') {
-          await AdMob.showConsentForm();
-        }
-      } catch {
-        // Proceed gracefully if consent form is unavailable/not configured
-      }
 
       await registerListeners();
       initialized = true;
@@ -169,9 +167,9 @@ export async function preloadInterstitial(): Promise<void> {
 }
 
 /**
- * Policy-safe interstitial trigger for major transitions (Generate Video, Export/Download,
- * Templates, My Videos, switching Studio tabs). Enforces a cooldown so full-screen ads
- * never trigger on literally every rapid tap and risk an AdMob account ban.
+ * Cooldown-limited interstitial trigger for selected transitions. The cooldown reduces
+ * rapid repeats but does not guarantee policy compliance; placements and frequency must
+ * still be reviewed against current AdMob policies and tested in the release app.
  */
 export async function showInterstitialIfReady(ignoreFirstDelay = false): Promise<boolean> {
   if (!isNativeAndroid()) return false;
@@ -246,6 +244,15 @@ export async function showRewardedAd(): Promise<{ rewarded: boolean; shown: bool
   } finally {
     await rewardHandle?.remove().catch(() => {});
     void preloadRewarded();
+  }
+}
+
+export async function showAdPrivacyOptionsForm(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await AdMob.showPrivacyOptionsForm();
+  } catch {
+    // The form may be unavailable until a privacy message is configured in AdMob.
   }
 }
 
