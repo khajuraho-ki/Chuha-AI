@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Film, FolderOpen, LayoutGrid, Mic, Undo2, X } from 'lucide-react';
+import { Download, Film, FolderOpen, LayoutGrid, Mic, ShieldCheck, Undo2, X } from 'lucide-react';
 import { CloudVideoModal } from './components/CloudVideoModal';
 import { ExportModal } from './components/ExportModal';
 import { PermissionsModal } from './components/PermissionsModal';
@@ -16,6 +16,7 @@ import {
   cleanupAdMobListeners,
   initAdMob,
   showInterstitialIfReady,
+  showAdPrivacyOptionsForm,
 } from './engine/admob';
 import { buildMasterAudioForScene, type MasterAudioResult } from './engine/audioMaster';
 import {
@@ -372,6 +373,7 @@ export default function App() {
   const [drawerTab, setDrawerTab] = useState<'templates' | 'saved' | null>(null);
   const [workspaceView, setWorkspaceView] = useState<'video' | 'svara'>('video');
   const [studioToast, setStudioToast] = useState<string | null>(null);
+  const [isPrivacyMenuOpen, setIsPrivacyMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!studioToast) return;
@@ -1167,8 +1169,41 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="relative flex items-center gap-2.5 shrink-0">
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => setIsPrivacyMenuOpen((open) => !open)}
+            aria-expanded={isPrivacyMenuOpen}
+            aria-label="Privacy options"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span className="hidden sm:inline">Privacy</span>
+          </button>
+          {isPrivacyMenuOpen && (
+            <div className="absolute right-0 top-full z-[80] mt-2 min-w-44 overflow-hidden rounded-xl border border-white/10 bg-[#13161F] p-1.5 shadow-2xl">
+              <a
+                href={`${import.meta.env.BASE_URL}privacy-policy.html`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setIsPrivacyMenuOpen(false)}
+                className="block rounded-lg px-3 py-2.5 text-xs text-slate-200 transition-colors hover:bg-white/5"
+              >
+                Privacy Policy
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPrivacyMenuOpen(false);
+                  void showAdPrivacyOptionsForm();
+                }}
+                className="block w-full rounded-lg px-3 py-2.5 text-left text-xs text-slate-200 transition-colors hover:bg-white/5"
+              >
+                Ad Privacy Choices
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
