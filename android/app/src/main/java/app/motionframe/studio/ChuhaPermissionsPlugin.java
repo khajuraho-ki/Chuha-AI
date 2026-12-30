@@ -23,7 +23,8 @@ import java.util.List;
         @Permission(
             alias = "mediaModern",
             strings = {
-                Manifest.permission.READ_MEDIA_AUDIO
+                Manifest.permission.READ_MEDIA_AUDIO,
+                Manifest.permission.READ_MEDIA_VIDEO
             }
         ),
         @Permission(alias = "storageRead", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
@@ -39,7 +40,8 @@ public class ChuhaPermissionsPlugin extends Plugin {
         boolean media;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             boolean audioOk = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED;
-            media = audioOk;
+            boolean videoOk = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED;
+            media = audioOk && videoOk;
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             media = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
         } else {
