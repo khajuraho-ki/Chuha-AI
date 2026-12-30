@@ -78,8 +78,8 @@ export function PermissionsModal({ onComplete }: PermissionsModalProps) {
     },
     {
       icon: FolderDown,
-      title: 'Audio & Video Save (Storage)',
-      desc: 'Audio clips aur banaye hue 2D/MP4 videos save karne ke liye',
+      title: 'Audio Import (Storage)',
+      desc: 'Device se reference audio file import karne ke liye, agar zaroorat ho',
       granted: status.media,
       tint: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
     },
