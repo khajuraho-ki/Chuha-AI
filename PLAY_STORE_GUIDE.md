@@ -3,6 +3,7 @@
 Ab **Chuha AI** (2D Video Studio + full **Svara Studio** voice suite) **Google Play Store publishing** ke liye Play Store release preparation mein hai; final signed AAB aur Play Console review abhi baaki hain:
 
 - **GitHub Actions AAB Workflow:** `.github/workflows/android-build.yml` (manual trigger only; signed `.aab` only; no automatic APK builds)
+- **Android toolchain:** Android Gradle Plugin 8.9.1 + Gradle 8.11.1 (minimum AGP for API 36)
 - **GitHub Pages Web Workflow:** `.github/workflows/deploy.yml`
 - **PWA Manifest + Service Worker:** `vite-plugin-pwa` (offline ready, standalone app)
 - **App Icons & Play Store Feature Graphic (Chuha AI Mouse Mascot):**
