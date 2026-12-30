@@ -167,9 +167,9 @@ export async function preloadInterstitial(): Promise<void> {
 }
 
 /**
- * Policy-safe interstitial trigger for major transitions (Generate Video, Export/Download,
- * Templates, My Videos, switching Studio tabs). Enforces a cooldown so full-screen ads
- * never trigger on literally every rapid tap and risk an AdMob account ban.
+ * Cooldown-limited interstitial trigger for selected transitions. The cooldown reduces
+ * rapid repeats but does not guarantee policy compliance; placements and frequency must
+ * still be reviewed against current AdMob policies and tested in the release app.
  */
 export async function showInterstitialIfReady(ignoreFirstDelay = false): Promise<boolean> {
   if (!isNativeAndroid()) return false;
