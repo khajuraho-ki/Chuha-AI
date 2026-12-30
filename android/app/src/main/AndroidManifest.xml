@@ -57,6 +57,7 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
 
     <!-- Microphone is optional (used by Svara Studio recording booth & voice profiles) -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
