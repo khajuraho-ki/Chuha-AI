@@ -42,10 +42,8 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           # Avoid the obsolete "tools" package; install only supported SDK components.
-          packages: |
-            platform-tools
-            platforms;android-36
-            build-tools;36.0.0
+          # setup-android expects a space-separated package list (single argument).
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
 
       - name: Install npm dependencies
         run: npm install --legacy-peer-deps
