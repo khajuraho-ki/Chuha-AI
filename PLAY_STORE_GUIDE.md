@@ -37,7 +37,7 @@ Agar aapka Personal developer account 13 November 2023 ke baad create hua hai, t
 
 Owner ne app me ads rakhne ki pushti ki hai. Is waqt repository config Google ke TEST Ad Unit IDs aur TEST App ID par fallback karti hai. Ye development/testing ke liye hain, production monetization ke liye nahi. Real AdMob account aur real IDs ke bina production AAB upload na karein.
 
-App me **Google AdMob** (`@capacitor-community/admob` v7) pehle se integrate hai (Banner + policy-safe cooldown wala Interstitial + Rewarded helper). Default me Google ke **Test Ad IDs** lage hain taaki testing me account ban na ho.
+App me **Google AdMob** (`@capacitor-community/admob` v7) pehle se integrate hai (Banner, cooldown-limited Interstitial, and Rewarded helper). Default me Google ke **Test Ad IDs** lage hain taaki testing me account ban na ho.
 
 Apne real AdMob account se connect karne ke liye:
 
