@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { CheckCircle2, Download, Film, Loader2, X } from 'lucide-react';
 import type { AnimationScene } from '../types/animation';
 import { getSceneShots, getTotalSceneDuration } from '../engine/storyboard';
 import { exportSceneToVideo, type ExportResult } from '../engine/videoExporter';
+
+type NativeVideoDownload = { save(options: { fileName: string; mimeType: string; base64: string }): Promise<{ uri: string; fileName: string }> };
+const NativeDownload = registerPlugin<NativeVideoDownload>('ChuhaVideoDownload');
 
 interface ExportModalProps {
   scene: AnimationScene;
@@ -14,6 +18,7 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState<'rendering' | 'ready' | 'error'>('rendering');
   const [errorMsg, setErrorMsg] = useState('');
+  const [downloading, setDownloading] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -51,6 +56,40 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
       if (result?.url) URL.revokeObjectURL(result.url);
     };
   }, [result]);
+
+  const handleDownload = async () => {
+    if (!result || downloading) return;
+    if (Capacitor.getPlatform() !== 'android') {
+      const link = document.createElement('a');
+      link.href = result.url;
+      link.download = fileName;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
+    setDownloading(true);
+    setErrorMsg('');
+    try {
+      const bytes = new Uint8Array(await result.blob.arrayBuffer());
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      }
+      const saved = await NativeDownload.save({
+        fileName,
+        mimeType: result.mimeType || (result.extension === 'mp4' ? 'video/mp4' : 'video/webm'),
+        base64: btoa(binary),
+      });
+      setErrorMsg(`Saved to Downloads/Chuha AI/${saved.fileName}`);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Video download failed. Please try again.');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -149,6 +188,7 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
                 />
               </div>
 
+              {errorMsg && <p role="status" className="text-xs text-emerald-300">{errorMsg}</p>}
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -157,14 +197,15 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
                 >
                   Back to Studio
                 </button>
-                <a
-                  href={result.url}
-                  download={fileName}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#FF5A36] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#e84b28] whitespace-nowrap shrink-0"
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  disabled={downloading}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#FF5A36] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#e84b28] disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <Download className="h-4 w-4" />
-                  Download Video
-                </a>
+                  {downloading ? 'Saving...' : 'Download Video'}
+                </button>
               </div>
             </div>
           )}
