@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   Download,
   FileText,
@@ -28,6 +29,10 @@ interface TextToVoiceViewProps {
   onSaveExport: (record: ExportRecord) => Promise<void>;
   onApplyToScene?: (durationSec: number, text: string, audioBlob: Blob) => void;
 }
+
+type NativeTtsPlugin = { speak(options: { text: string; lang: string; pitch: number; rate: number }): Promise<void>; stop(): Promise<void> };
+const NativeTts = registerPlugin<NativeTtsPlugin>('ChuhaTextToSpeech');
+const isAndroidNative = Capacitor.getPlatform() === 'android';
 
 const TEST_LINE_HI = 'नमस्ते, यह आपके डिवाइस की सिस्टम आवाज़ का टेस्ट है।';
 const TEST_LINE_EN = 'Hello, this is a preview of this built-in system voice.';
@@ -111,7 +116,22 @@ export function TextToVoiceView({
   }, [wordCount, rate]);
 
   const speakText = (text: string, voiceOverride?: SpeechSynthesisVoice, trackBoundary = true) => {
-    if (!supported || !text.trim()) return;
+    if (!text.trim()) return;
+    if (isAndroidNative) {
+      const lang = voiceOverride?.lang || detectScriptLanguage(text);
+      setSpeechState('speaking');
+      setActiveCharIdx(-1);
+      NativeTts.speak({ text, lang, pitch, rate })
+        .catch((error) => {
+          setNotice(error instanceof Error ? error.message : 'Android Text-to-Speech failed. Check that Hindi speech data is installed in Android settings.');
+        })
+        .finally(() => {
+          setSpeechState('idle');
+          setActiveCharIdx(-1);
+        });
+      return;
+    }
+    if (!supported) return;
     window.speechSynthesis.cancel();
 
     const u = new SpeechSynthesisUtterance(text);
@@ -148,9 +168,15 @@ export function TextToVoiceView({
   };
 
   const handlePlayToggle = () => {
-    if (!supported || !script.trim()) return;
+    if ((!supported && !isAndroidNative) || !script.trim()) return;
     setNotice(null);
 
+    if (isAndroidNative && speechState === 'speaking') {
+      void NativeTts.stop();
+      setSpeechState('idle');
+      setActiveCharIdx(-1);
+      return;
+    }
     if (speechState === 'speaking') {
       window.speechSynthesis.pause();
       setSpeechState('paused');
@@ -165,6 +191,7 @@ export function TextToVoiceView({
   };
 
   const handleStop = () => {
+    if (isAndroidNative) void NativeTts.stop();
     if (supported) window.speechSynthesis.cancel();
     setSpeechState('idle');
     setActiveCharIdx(-1);
@@ -180,6 +207,12 @@ export function TextToVoiceView({
   };
 
   const handleCaptureWav = async () => {
+    if (isAndroidNative) {
+      setNotice(locale === 'hinglish'
+        ? 'Android app mein system TTS ki direct WAV recording abhi supported nahi hai. Play Voice se awaaz sun sakte hain.'
+        : 'Direct WAV capture of Android system TTS is not supported in this app yet. Use Play Voice to hear the speech.');
+      return;
+    }
     if (!supported || !script.trim()) return;
     setNotice(null);
 
@@ -477,7 +510,7 @@ export function TextToVoiceView({
               <button
                 type="button"
                 onClick={handlePlayToggle}
-                disabled={!supported || !script.trim()}
+                disabled={(!supported && !isAndroidNative) || !script.trim()}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#C93528] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#AD2B20] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
               >
                 {speechState === 'speaking' ? (
@@ -509,7 +542,7 @@ export function TextToVoiceView({
                 <button
                   type="button"
                   onClick={handleCaptureWav}
-                  disabled={!supported || !script.trim() || isCapturing}
+                  disabled={(!supported && !isAndroidNative) || !script.trim() || isCapturing}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4D9E2] bg-white px-3.5 py-2.5 text-xs font-medium text-[#121417] hover:bg-[#F5F6F8] disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="h-3.5 w-3.5" />
