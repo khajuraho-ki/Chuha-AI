@@ -14,12 +14,14 @@ import java.util.concurrent.ConcurrentHashMap;
 @CapacitorPlugin(name = "ChuhaTextToSpeech")
 public class ChuhaTextToSpeechPlugin extends Plugin {
     private TextToSpeech tts;
-    private boolean ready = false;
+    private volatile boolean ready = false;
+    private volatile int initStatus = TextToSpeech.ERROR;
     private final Map<String, PluginCall> pending = new ConcurrentHashMap<>();
 
     @Override
     public void load() {
         tts = new TextToSpeech(getContext(), status -> {
+            initStatus = status;
             ready = status == TextToSpeech.SUCCESS;
             if (ready) {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -47,14 +49,16 @@ public class ChuhaTextToSpeechPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             if (!ready || tts == null) {
                 pending.remove(id);
-                call.reject("Android Text-to-Speech is still starting. Please try again.");
+                call.reject(initStatus == TextToSpeech.ERROR
+                    ? "Android Text-to-Speech engine could not start. Set Google Speech Services or your phone manufacturer TTS as the default engine in Android Settings."
+                    : "Android Text-to-Speech is still starting. Please try again in a moment.");
                 return;
             }
             Locale locale = Locale.forLanguageTag(language.replace('_', '-'));
             int languageResult = tts.setLanguage(locale);
             if (languageResult == TextToSpeech.LANG_NOT_SUPPORTED || languageResult == TextToSpeech.LANG_MISSING_DATA) {
                 pending.remove(id);
-                call.reject("This language voice is not installed on this Android device. Install Hindi speech data in Android Text-to-Speech settings.");
+                call.reject("Hindi voice data is not installed. In Android Settings, open Text-to-speech output and install Hindi voice data, then select an available TTS engine.");
                 return;
             }
             tts.setPitch((float) Math.max(0.5, Math.min(2.0, pitch)));
