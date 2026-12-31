@@ -5,7 +5,12 @@ import type { AnimationScene } from '../types/animation';
 import { getSceneShots, getTotalSceneDuration } from '../engine/storyboard';
 import { exportSceneToVideo, type ExportResult } from '../engine/videoExporter';
 
-type NativeVideoDownload = { save(options: { fileName: string; mimeType: string; base64: string }): Promise<{ uri: string; fileName: string }> };
+type NativeVideoDownload = {
+  begin(options: { fileName: string; mimeType: string; expectedBytes: number }): Promise<{ started: boolean }>;
+  writeChunk(options: { base64: string }): Promise<{ bytesWritten: number }>;
+  finish(): Promise<{ uri: string; fileName: string; bytesWritten: number }>;
+  cancel(): Promise<void>;
+};
 const NativeDownload = registerPlugin<NativeVideoDownload>('ChuhaVideoDownload');
 
 interface ExportModalProps {
@@ -73,17 +78,25 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
     setErrorMsg('');
     try {
       const bytes = new Uint8Array(await result.blob.arrayBuffer());
-      let binary = '';
-      const chunkSize = 0x8000;
-      for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      const mimeType = result.extension === 'mp4' ? 'video/mp4' : 'video/webm';
+      await NativeDownload.begin({ fileName, mimeType, expectedBytes: bytes.byteLength });
+      const chunkSize = 192 * 1024;
+      try {
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+          const chunk = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
+          let binary = '';
+          for (let i = 0; i < chunk.length; i++) binary += String.fromCharCode(chunk[i]);
+          await NativeDownload.writeChunk({ base64: btoa(binary) });
+        }
+        const saved = await NativeDownload.finish();
+        if (saved.bytesWritten !== bytes.byteLength) {
+          throw new Error(`Incomplete video save: ${saved.bytesWritten}/${bytes.byteLength} bytes.`);
+        }
+        setErrorMsg(`Complete video saved to Downloads/Chuha AI/${saved.fileName} (${(saved.bytesWritten / (1024 * 1024)).toFixed(2)} MB)`);
+      } catch (error) {
+        await NativeDownload.cancel().catch(() => {});
+        throw error;
       }
-      const saved = await NativeDownload.save({
-        fileName,
-        mimeType: result.mimeType || (result.extension === 'mp4' ? 'video/mp4' : 'video/webm'),
-        base64: btoa(binary),
-      });
-      setErrorMsg(`Saved to Downloads/Chuha AI/${saved.fileName}`);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Video download failed. Please try again.');
     } finally {
