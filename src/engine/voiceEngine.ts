@@ -4,6 +4,7 @@ import type {
   VoiceEmotion,
   VoiceTrackConfig,
 } from '../types/animation';
+import { NativeTts, isAndroidNativeApp, synthesizeNativeTtsToWavBlob } from './nativeBridge';
 
 export type ResolvedVoiceEmotion = Exclude<VoiceEmotion, 'auto'>;
 
@@ -440,6 +441,25 @@ async function fetchPhraseTtsBytes(text: string, lang: 'hi' | 'en'): Promise<Arr
   const key = `${lang}:${text}`;
   const cached = ttsByteCache.get(key);
   if (cached) return cached.slice(0);
+
+  if (isAndroidNativeApp()) {
+    try {
+      const synth = await synthesizeNativeTtsToWavBlob({
+        text,
+        lang: lang === 'hi' ? 'hi-IN' : 'en-IN',
+        pitch: 1.0,
+        rate: 1.0,
+      });
+      const buf = await synth.blob.arrayBuffer();
+      if (buf.byteLength > 44) {
+        ttsByteCache.set(key, buf.slice(0));
+        return buf;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
 
   try {
     const res = await fetch('/api/tts', {
@@ -909,20 +929,8 @@ export function speakWithBrowserFallback(
   speed = 1,
   onEnd?: () => void
 ) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    onEnd?.();
-    return;
-  }
-  window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
-  const voices = window.speechSynthesis.getVoices();
-  const preferredVoice =
-    voices.find((v) => v.lang.toLowerCase().startsWith(language === 'hi' ? 'hi-in' : 'en-in')) ||
-    voices.find((v) => v.lang.toLowerCase().startsWith(language));
-  if (preferredVoice) utter.voice = preferredVoice;
-  utter.lang = language === 'hi' ? 'hi-IN' : 'en-IN';
-
-  const charPitch = character === 'kid' ? 1.45 : character === 'female' ? 1.2 : character === 'male' ? 0.85 : 0.92;
+  const charPitch =
+    character === 'kid' ? 1.45 : character === 'female' ? 1.2 : character === 'male' ? 0.85 : 0.92;
   const emotionPitch =
     emotion === 'crying' || emotion === 'scared'
       ? 1.15
@@ -931,17 +939,55 @@ export function speakWithBrowserFallback(
         : emotion === 'happy' || emotion === 'laughing'
           ? 1.2
           : 1.0;
-  utter.pitch = Math.min(2, Math.max(0.5, charPitch * emotionPitch));
+  const pitch = Math.min(2, Math.max(0.5, charPitch * emotionPitch));
   const emotionRate =
     emotion === 'crying' || emotion === 'sad'
       ? 0.82
       : emotion === 'angry' || emotion === 'scared'
         ? 1.12
         : 1.0;
-  utter.rate = Math.min(1.6, Math.max(0.6, speed * emotionRate));
-  utter.onend = () => onEnd?.();
-  utter.onerror = () => onEnd?.();
-  window.speechSynthesis.speak(utter);
+  const rate = Math.min(1.6, Math.max(0.6, speed * emotionRate));
+
+  if (isAndroidNativeApp()) {
+    void NativeTts.speak({
+      text,
+      lang: language === 'hi' ? 'hi-IN' : 'en-IN',
+      pitch,
+      rate,
+      volume: 1,
+    })
+      .catch(() => {})
+      .finally(() => onEnd?.());
+    return;
+  }
+
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onEnd?.();
+    return;
+  }
+
+  try {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.resume?.();
+  } catch {
+    // Ignore
+  }
+
+  // Short delay after cancel() prevents Android Chrome from silently dropping the new utterance
+  setTimeout(() => {
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith(language === 'hi' ? 'hi-in' : 'en-in')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(language));
+    if (preferredVoice) utter.voice = preferredVoice;
+    utter.lang = language === 'hi' ? 'hi-IN' : 'en-IN';
+    utter.pitch = pitch;
+    utter.rate = rate;
+    utter.onend = () => onEnd?.();
+    utter.onerror = () => onEnd?.();
+    window.speechSynthesis.speak(utter);
+  }, 60);
 }
 
 export function getActiveSubtitleText(

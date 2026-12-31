@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   Download,
   FileText,
@@ -10,9 +9,17 @@ import {
   Volume2,
 } from 'lucide-react';
 import {
+  NativeTts,
+  isAndroidNativeApp,
+  saveBlobToDevice,
+  synthesizeNativeTtsToWavBlob,
+  type NativeTtsVoice,
+} from '../../engine/nativeBridge';
+import {
   decodeBlobToAudioBuffer,
   detectScriptLanguage,
   encodeWavBlob,
+  extractWaveformPeaks,
   formatClock,
   generateSrtContent,
   masterAudioToWav,
@@ -30,12 +37,31 @@ interface TextToVoiceViewProps {
   onApplyToScene?: (durationSec: number, text: string, audioBlob: Blob) => void;
 }
 
-type NativeTtsPlugin = { speak(options: { text: string; lang: string; pitch: number; rate: number }): Promise<void>; stop(): Promise<void> };
-const NativeTts = registerPlugin<NativeTtsPlugin>('ChuhaTextToSpeech');
-const isAndroidNative = Capacitor.getPlatform() === 'android';
+interface UnifiedVoiceOption {
+  voiceURI: string;
+  name: string;
+  lang: string;
+  nativeVoice?: SpeechSynthesisVoice;
+}
 
 const TEST_LINE_HI = 'नमस्ते, यह आपके डिवाइस की सिस्टम आवाज़ का टेस्ट है।';
 const TEST_LINE_EN = 'Hello, this is a preview of this built-in system voice.';
+
+async function fetchServerTtsAudioBlob(text: string, lang: 'hi' | 'en'): Promise<Blob> {
+  const res = await fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: text.slice(0, 800), lang }),
+  });
+  if (!res.ok) {
+    throw new Error('Server voice service is temporarily unavailable.');
+  }
+  const blob = await res.blob();
+  if (blob.size < 100) {
+    throw new Error('Received empty voice audio.');
+  }
+  return blob;
+}
 
 export function TextToVoiceView({
   locale,
@@ -45,7 +71,8 @@ export function TextToVoiceView({
   onSaveExport,
   onApplyToScene,
 }: TextToVoiceViewProps) {
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const isAndroidNative = isAndroidNativeApp();
+  const [voices, setVoices] = useState<UnifiedVoiceOption[]>([]);
   const [selectedUri, setSelectedUri] = useState('');
   const [langFilter, setLangFilter] = useState<'all' | 'hi' | 'en'>('all');
   const [pitch, setPitch] = useState(1.0);
@@ -55,17 +82,51 @@ export function TextToVoiceView({
   const [speechState, setSpeechState] = useState<'idle' | 'speaking' | 'paused'>('idle');
   const [activeCharIdx, setActiveCharIdx] = useState<number>(-1);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isErrorNotice, setIsErrorNotice] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const speakTimerRef = useRef<number | null>(null);
+  const webSpeechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const supported = isAndroidNative || webSpeechSupported || true;
+
+  const stopAudioEl = () => {
+    if (audioElRef.current) {
+      try {
+        audioElRef.current.pause();
+        audioElRef.current.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+      audioElRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      const url = audioUrlRef.current;
+      audioUrlRef.current = null;
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
 
   useEffect(() => {
-    if (!supported) return;
+    let cancelled = false;
 
-    const loadVoices = () => {
-      const all = window.speechSynthesis.getVoices() || [];
-      const sorted = [...all].sort((a, b) => {
+    const pickDefaultVoice = (sorted: UnifiedVoiceOption[]) => {
+      if (sorted.length === 0) return;
+      setSelectedUri((prev) => {
+        if (prev && sorted.some((v) => v.voiceURI === prev)) return prev;
+        const detected = detectScriptLanguage(script);
+        const match =
+          sorted.find((v) => v.lang.toLowerCase() === detected.toLowerCase()) ||
+          sorted.find((v) => v.lang.toLowerCase().startsWith(detected.slice(0, 2))) ||
+          sorted[0];
+        return match ? match.voiceURI : '';
+      });
+    };
+
+    const sortVoices = (list: UnifiedVoiceOption[]) =>
+      [...list].sort((a, b) => {
         const rank = (lang: string) => {
           const l = lang.toLowerCase();
           if (l.startsWith('hi')) return 0;
@@ -75,25 +136,62 @@ export function TextToVoiceView({
         };
         return rank(a.lang) - rank(b.lang) || a.name.localeCompare(b.name);
       });
-      setVoices(sorted);
 
-      if (sorted.length > 0 && !selectedUri) {
-        const detected = detectScriptLanguage(script);
-        const match =
-          sorted.find((v) => v.lang.toLowerCase() === detected.toLowerCase()) ||
-          sorted.find((v) => v.lang.toLowerCase().startsWith(detected.slice(0, 2))) ||
-          sorted[0];
-        if (match) setSelectedUri(match.voiceURI);
-      }
+    if (isAndroidNative) {
+      NativeTts.getVoices()
+        .then((res) => {
+          if (cancelled) return;
+          const mapped: UnifiedVoiceOption[] = (res.voices || []).map((v: NativeTtsVoice) => ({
+            voiceURI: v.voiceURI || v.name,
+            name: v.name,
+            lang: v.lang,
+          }));
+          const sorted = sortVoices(mapped);
+          setVoices(sorted);
+          pickDefaultVoice(sorted);
+        })
+        .catch(() => {
+          // Engine will still initialize on first speak()
+        });
+      return () => {
+        cancelled = true;
+        void NativeTts.stop().catch(() => {});
+      };
+    }
+
+    if (!webSpeechSupported) return;
+
+    const loadVoices = () => {
+      if (cancelled) return;
+      const all = window.speechSynthesis.getVoices() || [];
+      const mapped: UnifiedVoiceOption[] = all.map((v) => ({
+        voiceURI: v.voiceURI,
+        name: v.name,
+        lang: v.lang,
+        nativeVoice: v,
+      }));
+      const sorted = sortVoices(mapped);
+      setVoices(sorted);
+      pickDefaultVoice(sorted);
     };
 
     loadVoices();
     window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+    // Mobile Chrome sometimes loads voices slightly after mount without firing immediately
+    const retryTimer = window.setTimeout(loadVoices, 500);
     return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
+      if (speakTimerRef.current) window.clearTimeout(speakTimerRef.current);
       window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-      window.speechSynthesis.cancel();
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+      stopAudioEl();
     };
-  }, [supported]);
+  }, [isAndroidNative, webSpeechSupported]);
 
   const filteredVoices = useMemo(() => {
     if (langFilter === 'all') return voices;
@@ -115,15 +213,97 @@ export function TextToVoiceView({
     return Math.round((wordCount / Math.max(85, 145 * rate)) * 60);
   }, [wordCount, rate]);
 
-  const speakText = (text: string, voiceOverride?: SpeechSynthesisVoice, trackBoundary = true) => {
-    if (!text.trim()) return;
+  const showInfo = (msg: string) => {
+    setIsErrorNotice(false);
+    setNotice(msg);
+  };
+
+  const showError = (msg: string) => {
+    setIsErrorNotice(true);
+    setNotice(msg);
+  };
+
+  const playServerTtsFallback = async (text: string, langTag: string) => {
+    stopAudioEl();
+    const shortLang: 'hi' | 'en' = langTag.toLowerCase().startsWith('hi') ? 'hi' : 'en';
+    setSpeechState('speaking');
+    setActiveCharIdx(-1);
+    try {
+      const blob = await fetchServerTtsAudioBlob(text, shortLang);
+      const url = URL.createObjectURL(blob);
+      audioUrlRef.current = url;
+      const audio = new Audio(url);
+      audio.volume = Math.max(0.1, Math.min(1, volume));
+      audio.playbackRate = Math.max(0.6, Math.min(1.6, rate));
+      audioElRef.current = audio;
+
+      audio.ontimeupdate = () => {
+        if (audio.duration > 0) {
+          setActiveCharIdx(Math.min(text.length, Math.floor((audio.currentTime / audio.duration) * text.length)));
+        }
+      };
+      audio.onended = () => {
+        stopAudioEl();
+        setSpeechState('idle');
+        setActiveCharIdx(-1);
+      };
+      audio.onerror = () => {
+        stopAudioEl();
+        setSpeechState('idle');
+        setActiveCharIdx(-1);
+        showError(
+          locale === 'hinglish'
+            ? 'Voice play nahi ho saki. Internet check karein ya Chrome browser mein kholein.'
+            : 'Voice playback failed. Check your connection or open in Chrome.',
+        );
+      };
+      await audio.play();
+    } catch (err) {
+      stopAudioEl();
+      setSpeechState('idle');
+      setActiveCharIdx(-1);
+      showError(
+        err instanceof Error
+          ? err.message
+          : locale === 'hinglish'
+            ? 'Text-to-Voice abhi available nahi hai.'
+            : 'Text-to-Voice is currently unavailable.',
+      );
+    }
+  };
+
+  const speakText = (text: string, voiceOverride?: UnifiedVoiceOption, trackBoundary = true) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setNotice(null);
+    setIsErrorNotice(false);
+    stopAudioEl();
+
+    const chosen = voiceOverride || selectedVoice;
+    const langTag = chosen?.lang || detectScriptLanguage(trimmed);
+
     if (isAndroidNative) {
-      const lang = voiceOverride?.lang || detectScriptLanguage(text);
       setSpeechState('speaking');
       setActiveCharIdx(-1);
-      NativeTts.speak({ text, lang, pitch, rate })
-        .catch((error) => {
-          setNotice(error instanceof Error ? error.message : 'Android Text-to-Speech failed. Check that Hindi speech data is installed in Android settings.');
+      NativeTts.speak({
+        text: trimmed,
+        lang: langTag,
+        pitch,
+        rate,
+        volume,
+        voiceName: chosen?.name,
+      })
+        .then((res) => {
+          if (res?.warning) {
+            showInfo(res.warning);
+          }
+        })
+        .catch((error: unknown) => {
+          showError(
+            error instanceof Error
+              ? error.message
+              : 'Android Text-to-Speech failed. Check Text-to-speech output in Android Settings.',
+          );
         })
         .finally(() => {
           setSpeechState('idle');
@@ -131,58 +311,107 @@ export function TextToVoiceView({
         });
       return;
     }
-    if (!supported) return;
-    window.speechSynthesis.cancel();
 
-    const u = new SpeechSynthesisUtterance(text);
-    const chosen = voiceOverride || selectedVoice;
-    if (chosen) {
-      u.voice = chosen;
-      u.lang = chosen.lang;
-    } else {
-      u.lang = detectScriptLanguage(text);
-    }
-    u.pitch = pitch;
-    u.rate = rate;
-    u.volume = volume;
-
-    if (trackBoundary) {
-      u.onboundary = (event) => {
-        if (typeof event.charIndex === 'number') {
-          setActiveCharIdx(event.charIndex);
-        }
-      };
+    // If browser has no SpeechSynthesis voices (common on mobile WebViews/Firefox), use server TTS directly
+    if (!webSpeechSupported || voices.length === 0) {
+      void playServerTtsFallback(trimmed, langTag);
+      return;
     }
 
-    u.onend = () => {
-      setSpeechState('idle');
-      setActiveCharIdx(-1);
-    };
-    u.onerror = () => {
-      setSpeechState('idle');
-      setActiveCharIdx(-1);
-    };
+    if (speakTimerRef.current) {
+      window.clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume?.();
+    } catch {
+      // Ignore
+    }
 
     setSpeechState('speaking');
-    window.speechSynthesis.speak(u);
+    // Small delay after cancel() avoids Android Chrome silently dropping the new utterance
+    speakTimerRef.current = window.setTimeout(() => {
+      const u = new SpeechSynthesisUtterance(trimmed);
+      if (chosen?.nativeVoice) {
+        u.voice = chosen.nativeVoice;
+        u.lang = chosen.nativeVoice.lang;
+      } else {
+        u.lang = langTag;
+      }
+      u.pitch = pitch;
+      u.rate = rate;
+      u.volume = volume;
+
+      let started = false;
+      u.onstart = () => {
+        started = true;
+      };
+
+      if (trackBoundary) {
+        u.onboundary = (event) => {
+          if (typeof event.charIndex === 'number') {
+            setActiveCharIdx(event.charIndex);
+          }
+        };
+      }
+
+      u.onend = () => {
+        setSpeechState('idle');
+        setActiveCharIdx(-1);
+      };
+      u.onerror = (ev) => {
+        if (ev.error === 'canceled' || ev.error === 'interrupted') {
+          setSpeechState('idle');
+          setActiveCharIdx(-1);
+          return;
+        }
+        // Automatically fall back to server TTS if device speechSynthesis fails on mobile
+        if (!started) {
+          void playServerTtsFallback(trimmed, langTag);
+        } else {
+          setSpeechState('idle');
+          setActiveCharIdx(-1);
+        }
+      };
+
+      try {
+        window.speechSynthesis.speak(u);
+      } catch {
+        void playServerTtsFallback(trimmed, langTag);
+      }
+    }, 60);
   };
 
   const handlePlayToggle = () => {
-    if ((!supported && !isAndroidNative) || !script.trim()) return;
+    if (!script.trim()) return;
     setNotice(null);
+    setIsErrorNotice(false);
 
     if (isAndroidNative && speechState === 'speaking') {
-      void NativeTts.stop();
+      void NativeTts.stop().catch(() => {});
       setSpeechState('idle');
       setActiveCharIdx(-1);
       return;
     }
-    if (speechState === 'speaking') {
+    if (audioElRef.current) {
+      if (speechState === 'speaking') {
+        audioElRef.current.pause();
+        setSpeechState('paused');
+        return;
+      }
+      if (speechState === 'paused') {
+        void audioElRef.current.play().catch(() => {});
+        setSpeechState('speaking');
+        return;
+      }
+    }
+    if (speechState === 'speaking' && webSpeechSupported) {
       window.speechSynthesis.pause();
       setSpeechState('paused');
       return;
     }
-    if (speechState === 'paused') {
+    if (speechState === 'paused' && webSpeechSupported) {
       window.speechSynthesis.resume();
       setSpeechState('speaking');
       return;
@@ -191,8 +420,19 @@ export function TextToVoiceView({
   };
 
   const handleStop = () => {
-    if (isAndroidNative) void NativeTts.stop();
-    if (supported) window.speechSynthesis.cancel();
+    if (speakTimerRef.current) {
+      window.clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
+    stopAudioEl();
+    if (isAndroidNative) void NativeTts.stop().catch(() => {});
+    if (webSpeechSupported) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
     setSpeechState('idle');
     setActiveCharIdx(-1);
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
@@ -200,146 +440,166 @@ export function TextToVoiceView({
     }
   };
 
-  const handleTestVoice = (voice: SpeechSynthesisVoice) => {
+  const handleTestVoice = (voice: UnifiedVoiceOption) => {
     setSelectedUri(voice.voiceURI);
     const sampleLine = voice.lang.toLowerCase().startsWith('hi') ? TEST_LINE_HI : TEST_LINE_EN;
     speakText(sampleLine, voice, false);
   };
 
   const handleCaptureWav = async () => {
-    if (isAndroidNative) {
-      setNotice(locale === 'hinglish'
-        ? 'Android app mein system TTS ki direct WAV recording abhi supported nahi hai. Play Voice se awaaz sun sakte hain.'
-        : 'Direct WAV capture of Android system TTS is not supported in this app yet. Use Play Voice to hear the speech.');
-      return;
-    }
-    if (!supported || !script.trim()) return;
+    const trimmed = script.trim();
+    if (!trimmed || isCapturing) return;
     setNotice(null);
+    setIsErrorNotice(false);
 
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      setNotice(
-        locale === 'hinglish'
-          ? 'Is browser mein system voice direct WAV capture supported nahi hai. Aap Play dabakar sun sakte hain, ya Chrome/Edge desktop par "Share tab audio" on karke capture kar sakte hain.'
-          : 'Direct tab-audio WAV capture is not available in this browser view. Play works immediately, or open in desktop Chrome/Edge to capture tab audio as WAV.',
-      );
-      return;
-    }
+    const langTag = selectedVoice?.lang || detectScriptLanguage(trimmed);
+    const shortLang: 'hi' | 'en' = langTag.toLowerCase().startsWith('hi') ? 'hi' : 'en';
 
-    try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: true,
-      });
+    // 1. Android Native APK: real offline TextToSpeech.synthesizeToFile() -> WAV!
+    if (isAndroidNative) {
+      setIsCapturing(true);
+      try {
+        const synth = await synthesizeNativeTtsToWavBlob({
+          text: trimmed,
+          lang: langTag,
+          pitch,
+          rate,
+          voiceName: selectedVoice?.name,
+        });
 
-      const audioTracks = displayStream.getAudioTracks();
-      if (audioTracks.length === 0) {
-        displayStream.getTracks().forEach((tr) => tr.stop());
-        setNotice(
-          locale === 'hinglish'
-            ? 'Share popup mein "Share tab audio" switch ON karein taaki system voice WAV mein record ho sake.'
-            : 'Enable "Share tab audio" in the browser prompt so the system voice can be saved as WAV.',
-        );
-        return;
-      }
-
-      const audioStream = new MediaStream(audioTracks);
-      displayStream.getVideoTracks().forEach((tr) => tr.stop());
-
-      const chunks: Blob[] = [];
-      const recorder = new MediaRecorder(audioStream);
-      recorderRef.current = recorder;
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-      };
-
-      recorder.onstop = async () => {
-        audioStream.getTracks().forEach((tr) => tr.stop());
-        setIsCapturing(false);
-        setSpeechState('idle');
-        setActiveCharIdx(-1);
-
-        const rawBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-        if (rawBlob.size < 200) return;
+        let finalWav = synth.blob;
+        let durationSec = Math.max(1, estSeconds);
+        let sampleRate = 22050;
+        let waveformPeaks: number[] = [];
 
         try {
-          const mastered = await masterAudioToWav(rawBlob, {
-            ...mastering,
-            pitchSemitones: 0,
-            trimSilence: true,
-          });
-          triggerDownload(mastered.wavBlob, `svara_system_voice_${Date.now()}.wav`);
-
-          await onSaveExport({
-            id: `exp_${Date.now()}`,
-            title: `System Voice — ${script.trim().slice(0, 32)}`,
-            source: 'tts-capture',
-            durationSec: mastered.durationSec,
-            sampleRate: mastered.sampleRate,
-            sizeBytes: mastered.wavBlob.size,
-            createdAt: Date.now(),
-            audioBlob: mastered.wavBlob,
-            scriptText: script,
-            waveformPeaks: mastered.waveformPeaks,
-            appliedPreset: mastering.eqPreset,
-          });
-
-          if (onApplyToScene) {
-            onApplyToScene(mastered.durationSec, script, mastered.wavBlob);
-          }
-
-          setNotice(
-            locale === 'hinglish'
-              ? 'System voice WAV file download ho gayi, Exports mein save ho gayi aur video scene mein apply ho gayi!'
-              : 'System voice WAV downloaded, saved to Exports, and applied to the active video scene.',
-          );
+          const decoded = await decodeBlobToAudioBuffer(synth.blob);
+          finalWav = encodeWavBlob(decoded);
+          durationSec = Number(decoded.duration.toFixed(1));
+          sampleRate = decoded.sampleRate;
+          waveformPeaks = extractWaveformPeaks(decoded, 96);
         } catch {
-          const decoded = await decodeBlobToAudioBuffer(rawBlob);
-          triggerDownload(encodeWavBlob(decoded), `svara_system_voice_${Date.now()}.wav`);
+          // Keep original native WAV blob if WebView decoder skips PCM header variant
         }
-      };
 
-      setIsCapturing(true);
-      recorder.start(100);
-      window.speechSynthesis.cancel();
+        const fileName = `chuha_voice_${Date.now()}.wav`;
+        const saved = await saveBlobToDevice(finalWav, fileName, 'audio/wav');
 
-      const u = new SpeechSynthesisUtterance(script);
-      if (selectedVoice) {
-        u.voice = selectedVoice;
-        u.lang = selectedVoice.lang;
-      } else {
-        u.lang = detectScriptLanguage(script);
+        await onSaveExport({
+          id: `exp_${Date.now()}`,
+          title: `Text to Voice — ${trimmed.slice(0, 32)}`,
+          source: 'tts-capture',
+          durationSec,
+          sampleRate,
+          sizeBytes: finalWav.size,
+          createdAt: Date.now(),
+          audioBlob: finalWav,
+          scriptText: trimmed,
+          waveformPeaks,
+          appliedPreset: mastering.eqPreset,
+        });
+
+        if (onApplyToScene) {
+          onApplyToScene(durationSec, trimmed, finalWav);
+        }
+
+        showInfo(
+          synth.warning
+            ? `${synth.warning} WAV save ho gaya: Downloads/Chuha AI/${saved.fileName}`
+            : `Poori WAV voice save ho gayi: Downloads/Chuha AI/${saved.fileName}`,
+        );
+      } catch (err) {
+        showError(
+          err instanceof Error
+            ? err.message
+            : locale === 'hinglish'
+              ? 'Android TTS se WAV banate waqt error aaya.'
+              : 'Could not generate WAV from Android TTS.',
+        );
+      } finally {
+        setIsCapturing(false);
       }
-      u.pitch = pitch;
-      u.rate = rate;
-      u.volume = volume;
-      u.onboundary = (event) => {
-        if (typeof event.charIndex === 'number') setActiveCharIdx(event.charIndex);
-      };
-      u.onend = () => {
-        setTimeout(() => {
-          if (recorder.state !== 'inactive') recorder.stop();
-        }, 350);
-      };
-      u.onerror = () => {
-        if (recorder.state !== 'inactive') recorder.stop();
-      };
-      setSpeechState('speaking');
-      window.speechSynthesis.speak(u);
-    } catch {
-      setIsCapturing(false);
-      setNotice(
+      return;
+    }
+
+    // 2. Web / Mobile Browser: synthesize directly via /api/tts and master to WAV (no getDisplayMedia required!)
+    setIsCapturing(true);
+    try {
+      const mp3Blob = await fetchServerTtsAudioBlob(trimmed, shortLang);
+      let outBlob = mp3Blob;
+      let ext = 'mp3';
+      let durationSec = Math.max(1, estSeconds);
+      let sampleRate = 24000;
+      let waveformPeaks: number[] = [];
+
+      try {
+        const mastered = await masterAudioToWav(mp3Blob, {
+          ...mastering,
+          pitchSemitones: Math.round((pitch - 1) * 12),
+          trimSilence: true,
+        });
+        outBlob = mastered.wavBlob;
+        ext = 'wav';
+        durationSec = mastered.durationSec;
+        sampleRate = mastered.sampleRate;
+        waveformPeaks = mastered.waveformPeaks;
+      } catch {
+        // Fallback to raw decoded WAV or MP3
+        try {
+          const decoded = await decodeBlobToAudioBuffer(mp3Blob);
+          outBlob = encodeWavBlob(decoded);
+          ext = 'wav';
+          durationSec = Number(decoded.duration.toFixed(1));
+          sampleRate = decoded.sampleRate;
+          waveformPeaks = extractWaveformPeaks(decoded, 96);
+        } catch {
+          // Download MP3 directly
+        }
+      }
+
+      const fileName = `chuha_voice_${Date.now()}.${ext}`;
+      triggerDownload(outBlob, fileName);
+
+      await onSaveExport({
+        id: `exp_${Date.now()}`,
+        title: `Text to Voice — ${trimmed.slice(0, 32)}`,
+        source: 'tts-capture',
+        durationSec,
+        sampleRate,
+        sizeBytes: outBlob.size,
+        createdAt: Date.now(),
+        audioBlob: outBlob,
+        scriptText: trimmed,
+        waveformPeaks,
+        appliedPreset: mastering.eqPreset,
+      });
+
+      if (onApplyToScene) {
+        onApplyToScene(durationSec, trimmed, outBlob);
+      }
+
+      showInfo(
         locale === 'hinglish'
-          ? 'Is preview window mein tab-audio capture blocked ho sakta hai. Direct sunne ke liye "Play Voice" bilkul free kaam karta hai!'
-          : 'Tab-audio capture was cancelled or blocked by this preview frame. Direct playback via Play Voice works instantly.',
+          ? `Voice ${ext.toUpperCase()} download ho gayi, Exports mein save ho gayi aur video scene mein apply ho gayi!`
+          : `Voice ${ext.toUpperCase()} downloaded, saved to Exports, and applied to the active video scene.`,
       );
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? err.message
+          : locale === 'hinglish'
+            ? 'Voice file download nahi ho saki. Internet check karein.'
+            : 'Could not download voice audio. Please try again.',
+      );
+    } finally {
+      setIsCapturing(false);
     }
   };
 
   const handleDownloadSrt = () => {
     if (!script.trim()) return;
     const srt = generateSrtContent(script, Math.round(145 * rate), mastering.pauseBetweenLinesMs);
-    triggerDownload(new Blob([srt], { type: 'text/plain;charset=utf-8' }), 'system_voice_subtitles.srt');
+    triggerDownload(new Blob([srt], { type: 'text/plain;charset=utf-8' }), `chuha_subtitles_${Date.now()}.srt`);
   };
 
   // Highlight active word/line slice during live playback
@@ -357,21 +617,20 @@ export function TextToVoiceView({
           </h1>
           <p className="mt-1 text-sm text-[#5B6270] max-w-2xl">
             {locale === 'hinglish'
-              ? 'Koi voice record karne ki zaroorat nahi — script dalein aur turant apne device ki built-in system aawaz mein sunein.'
-              : 'No voice sample needed—paste any script and hear it immediately using your device’s built-in system voices.'}
+              ? 'Koi voice record karne ki zaroorat nahi — script dalein aur turant aawaz sunein ya WAV download karein.'
+              : 'No voice sample needed—paste any script, hear it immediately, and download as WAV audio.'}
           </p>
         </div>
 
         <div className="text-xs text-[#5B6270] tabular-nums">
-          {voices.length} system voices available <span aria-hidden="true">·</span> 100% Free Offline
+          {voices.length > 0
+            ? `${voices.length} system voices available`
+            : isAndroidNative
+              ? 'Android system TTS ready'
+              : 'Cloud & browser TTS ready'}{' '}
+          <span aria-hidden="true">·</span> Free
         </div>
       </div>
-
-      {!supported && (
-        <div className="rounded-xl border border-[#F5C6C2] bg-[#FEF2F1] p-5 text-sm text-[#7D1D16]">
-          Your browser does not support built-in Speech Synthesis. Please open this app in Chrome, Edge, or Safari.
-        </div>
-      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Script Input + Playback */}
@@ -415,8 +674,8 @@ export function TextToVoiceView({
               {filteredVoices.length === 0 ? (
                 <option value="">
                   {locale === 'hinglish'
-                    ? 'Is language ki koi system voice installed nahi hai'
-                    : 'No installed system voices for this language'}
+                    ? 'Auto Voice (Hindi / English fallback active)'
+                    : 'Auto Voice (Hindi / English fallback active)'}
                 </option>
               ) : (
                 filteredVoices.map((v) => (
@@ -466,7 +725,7 @@ export function TextToVoiceView({
                 rows={8}
                 placeholder={
                   locale === 'hinglish'
-                    ? 'Yahan apna script dalein — Play dabate hi system ki aawaz aa jayegi...'
+                    ? 'Yahan apna script dalein — Play dabate hi aawaz aa jayegi...'
                     : 'Paste or type your script here and click Play Voice...'
                 }
                 className="w-full rounded-xl border border-[#E3E6EC] bg-[#FAFBFC] p-4 text-[15px] leading-relaxed text-[#121417] placeholder:text-[#8E96A4] focus:border-[#121417] focus:bg-white focus:outline-none resize-y studio-scroll"
@@ -510,7 +769,7 @@ export function TextToVoiceView({
               <button
                 type="button"
                 onClick={handlePlayToggle}
-                disabled={(!supported && !isAndroidNative) || !script.trim()}
+                disabled={!supported || !script.trim()}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#C93528] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#AD2B20] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
               >
                 {speechState === 'speaking' ? (
@@ -519,12 +778,14 @@ export function TextToVoiceView({
                   <Play className="h-4 w-4 ml-0.5" />
                 )}
                 {speechState === 'speaking'
-                  ? 'Pause'
+                  ? isAndroidNative
+                    ? 'Stop'
+                    : 'Pause'
                   : speechState === 'paused'
                     ? 'Resume'
                     : locale === 'hinglish'
-                      ? 'System Voice Suno'
-                      : 'Play System Voice'}
+                      ? 'Voice Suno'
+                      : 'Play Voice'}
               </button>
 
               {speechState !== 'idle' && (
@@ -542,11 +803,11 @@ export function TextToVoiceView({
                 <button
                   type="button"
                   onClick={handleCaptureWav}
-                  disabled={(!supported && !isAndroidNative) || !script.trim() || isCapturing}
+                  disabled={!script.trim() || isCapturing}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4D9E2] bg-white px-3.5 py-2.5 text-xs font-medium text-[#121417] hover:bg-[#F5F6F8] disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  {isCapturing ? 'Capturing...' : 'Capture WAV'}
+                  {isCapturing ? 'Saving WAV...' : 'Download WAV'}
                 </button>
 
                 <button
@@ -562,7 +823,14 @@ export function TextToVoiceView({
             </div>
 
             {notice && (
-              <div className="rounded-lg bg-[#F5F6F8] border border-[#DCE0E8] px-4 py-3 text-xs leading-relaxed text-[#2A303C]">
+              <div
+                role={isErrorNotice ? 'alert' : 'status'}
+                className={`rounded-lg border px-4 py-3 text-xs leading-relaxed ${
+                  isErrorNotice
+                    ? 'bg-[#FEF2F1] border-[#F5C6C2] text-[#7D1D16]'
+                    : 'bg-[#F5F6F8] border-[#DCE0E8] text-[#2A303C]'
+                }`}
+              >
                 {notice}
               </div>
             )}
@@ -658,8 +926,8 @@ export function TextToVoiceView({
             {filteredVoices.length === 0 ? (
               <div className="p-5 text-xs text-[#5B6270]">
                 {locale === 'hinglish'
-                  ? 'Koi voice nahi mili. Filter ko "All" par rakhein.'
-                  : 'No voices match this filter. Switch filter to All.'}
+                  ? 'Auto voice ready hai — upar "Voice Suno" dabayein.'
+                  : 'Auto voice is ready — tap Play Voice above.'}
               </div>
             ) : (
               <div className="max-h-72 overflow-y-auto studio-scroll divide-y divide-[#E3E6EC]">

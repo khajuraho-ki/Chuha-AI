@@ -19,6 +19,7 @@ import {
   showAdPrivacyOptionsForm,
 } from './engine/admob';
 import { buildMasterAudioForScene, type MasterAudioResult } from './engine/audioMaster';
+import { NativeTts, isAndroidNativeApp, saveBlobToDevice } from './engine/nativeBridge';
 import {
   generateSceneFromPrompt,
   generateStoryFromPrompt,
@@ -435,6 +436,9 @@ export default function App() {
       // Already stopped
     }
     activeAudioSourceRef.current = null;
+    if (isAndroidNativeApp()) {
+      void NativeTts.stop().catch(() => {});
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -1209,7 +1213,6 @@ export default function App() {
             onClick={() => {
               stopActiveVoice();
               setIsExportOpen(true);
-              void showInterstitialIfReady();
             }}
             className="inline-flex items-center gap-2 rounded-lg bg-[#FF5A36] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#e84b28] whitespace-nowrap shrink-0"
           >
@@ -1466,6 +1469,9 @@ export default function App() {
         scene={scene}
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
+        onDownloadComplete={() => {
+          void showInterstitialIfReady();
+        }}
       />
 
       <TemplatesDrawer
@@ -1576,13 +1582,21 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    const a = document.createElement('a');
-                    a.href = generatedCloudVideo.url;
-                    a.download = `chuha-ai-${generatedCloudVideo.style}-${Date.now()}.mp4`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    void showInterstitialIfReady();
+                    const mp4Name = `chuha-ai-${generatedCloudVideo.style}-${Date.now()}.mp4`;
+                    void saveBlobToDevice(generatedCloudVideo.blob, mp4Name, 'video/mp4')
+                      .then((saved) => {
+                        setStudioToast(
+                          saved.savedNative
+                            ? `MP4 save ho gaya: Downloads/Chuha AI/${saved.fileName}`
+                            : `MP4 download shuru ho gaya: ${saved.fileName}`
+                        );
+                        void showInterstitialIfReady();
+                      })
+                      .catch((err: unknown) => {
+                        setStudioToast(
+                          err instanceof Error ? err.message : 'MP4 download failed.'
+                        );
+                      });
                   }}
                   className="inline-flex items-center gap-2 rounded-lg bg-[#FF5A36] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#e84b28]"
                 >

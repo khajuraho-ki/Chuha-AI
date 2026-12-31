@@ -1,47 +1,59 @@
 import { useEffect, useRef, useState } from 'react';
-import { Capacitor, registerPlugin } from '@capacitor/core';
 import { CheckCircle2, Download, Film, Loader2, X } from 'lucide-react';
 import type { AnimationScene } from '../types/animation';
+import { saveBlobToDevice } from '../engine/nativeBridge';
 import { getSceneShots, getTotalSceneDuration } from '../engine/storyboard';
 import { exportSceneToVideo, type ExportResult } from '../engine/videoExporter';
-
-type NativeVideoDownload = {
-  begin(options: { fileName: string; mimeType: string; expectedBytes: number }): Promise<{ started: boolean }>;
-  writeChunk(options: { base64: string }): Promise<{ bytesWritten: number }>;
-  finish(): Promise<{ uri: string; fileName: string; bytesWritten: number }>;
-  cancel(): Promise<void>;
-};
-const NativeDownload = registerPlugin<NativeVideoDownload>('ChuhaVideoDownload');
 
 interface ExportModalProps {
   scene: AnimationScene;
   isOpen: boolean;
   onClose: () => void;
+  onDownloadComplete?: () => void;
 }
 
-export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
+export function ExportModal({ scene, isOpen, onClose, onDownloadComplete }: ExportModalProps) {
   const [progress, setProgress] = useState(0);
+  const [saveProgress, setSaveProgress] = useState(0);
   const [status, setStatus] = useState<'rendering' | 'ready' | 'error'>('rendering');
   const [errorMsg, setErrorMsg] = useState('');
+  const [saveSuccess, setSaveSuccess] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const sceneSnapshotRef = useRef<AnimationScene>(scene);
+  const fileStampRef = useRef<number>(Date.now());
+
+  if (!isOpen) {
+    sceneSnapshotRef.current = scene;
+  }
 
   useEffect(() => {
     if (!isOpen) return;
 
+    const targetScene = sceneSnapshotRef.current;
+    fileStampRef.current = Date.now();
     const controller = new AbortController();
     abortRef.current = controller;
     setProgress(0);
+    setSaveProgress(0);
     setStatus('rendering');
     setErrorMsg('');
+    setSaveSuccess('');
+    setSaveError('');
+    setDownloading(false);
     setResult((prev) => {
-      if (prev?.url) URL.revokeObjectURL(prev.url);
+      if (prev?.url) {
+        const oldUrl = prev.url;
+        setTimeout(() => URL.revokeObjectURL(oldUrl), 5000);
+      }
       return null;
     });
 
-    exportSceneToVideo(scene, (pct) => setProgress(pct), controller.signal)
+    exportSceneToVideo(targetScene, (pct) => setProgress(pct), controller.signal)
       .then((res) => {
+        if (controller.signal.aborted) return;
         setResult(res);
         setStatus('ready');
       })
@@ -54,67 +66,57 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
     return () => {
       controller.abort();
     };
-  }, [isOpen, scene]);
+  }, [isOpen]);
 
   useEffect(() => {
     return () => {
-      if (result?.url) URL.revokeObjectURL(result.url);
+      if (result?.url) {
+        const oldUrl = result.url;
+        // Delay revocation so mobile browsers finish reading the Blob stream
+        setTimeout(() => URL.revokeObjectURL(oldUrl), 60_000);
+      }
     };
   }, [result]);
 
+  const activeScene = isOpen ? sceneSnapshotRef.current : scene;
+  const totalMovieDur = getTotalSceneDuration(activeScene);
+  const shotCount = getSceneShots(activeScene).length;
+  const safeSlug =
+    activeScene.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'animation';
+  const fileName = `chuha-ai-${safeSlug}-${fileStampRef.current}.${result?.extension || 'webm'}`;
+  const fileSizeMb = result ? (result.blob.size / (1024 * 1024)).toFixed(2) : '0.00';
+
   const handleDownload = async () => {
     if (!result || downloading) return;
-    if (Capacitor.getPlatform() !== 'android') {
-      const link = document.createElement('a');
-      link.href = result.url;
-      link.download = fileName;
-      link.style.display = 'none';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      return;
-    }
     setDownloading(true);
-    setErrorMsg('');
+    setSaveProgress(0);
+    setSaveError('');
+    setSaveSuccess('');
     try {
-      const bytes = new Uint8Array(await result.blob.arrayBuffer());
       const mimeType = result.extension === 'mp4' ? 'video/mp4' : 'video/webm';
-      await NativeDownload.begin({ fileName, mimeType, expectedBytes: bytes.byteLength });
-      const chunkSize = 192 * 1024;
-      try {
-        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-          const chunk = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
-          let binary = '';
-          for (let i = 0; i < chunk.length; i++) binary += String.fromCharCode(chunk[i]);
-          await NativeDownload.writeChunk({ base64: btoa(binary) });
-        }
-        const saved = await NativeDownload.finish();
-        if (saved.bytesWritten !== bytes.byteLength) {
-          throw new Error(`Incomplete video save: ${saved.bytesWritten}/${bytes.byteLength} bytes.`);
-        }
-        setErrorMsg(`Complete video saved to Downloads/Chuha AI/${saved.fileName} (${(saved.bytesWritten / (1024 * 1024)).toFixed(2)} MB)`);
-      } catch (error) {
-        await NativeDownload.cancel().catch(() => {});
-        throw error;
-      }
+      const saved = await saveBlobToDevice(result.blob, fileName, mimeType, (pct) => {
+        setSaveProgress(pct);
+      });
+      const sizeMb = (saved.bytesWritten / (1024 * 1024)).toFixed(2);
+      setSaveSuccess(
+        saved.savedNative
+          ? `Poora video save ho gaya: Downloads/Chuha AI/${saved.fileName} (${sizeMb} MB)`
+          : `Video download shuru ho gaya: ${saved.fileName} (${sizeMb} MB)`
+      );
+      onDownloadComplete?.();
     } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : 'Video download failed. Please try again.');
+      setSaveError(
+        error instanceof Error ? error.message : 'Video download failed. Please try again.'
+      );
     } finally {
       setDownloading(false);
     }
   };
 
   if (!isOpen) return null;
-
-  const totalMovieDur = getTotalSceneDuration(scene);
-  const shotCount = getSceneShots(scene).length;
-  const safeSlug =
-    scene.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'animation';
-  const fileName = `motionframe-${safeSlug}.${result?.extension || 'webm'}`;
-  const fileSizeMb = result ? (result.blob.size / (1024 * 1024)).toFixed(2) : '0.00';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
@@ -144,12 +146,12 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
                 Rendering {totalMovieDur}s {shotCount > 1 ? `(${shotCount}-Shot Story)` : 'Animation'}
               </p>
               <p className="mt-1 text-sm text-slate-400">
-                Mixing voice, background music &amp; {scene.fps} fps frames ({scene.aspectRatio})
+                Please keep this screen open while mixing voice, music &amp; video ({activeScene.aspectRatio})
               </p>
 
               <div className="mt-6 w-full max-w-sm">
                 <div className="mb-2 flex justify-between text-xs text-slate-400 font-mono-tabular">
-                  <span>Encoding video</span>
+                  <span>Encoding full video</span>
                   <span>{progress}%</span>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
@@ -177,9 +179,9 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
 
           {status === 'ready' && result && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                 <div className="flex items-center gap-2 text-emerald-400">
-                  <CheckCircle2 className="h-4 w-4" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span className="font-medium">
                     {result.hasAudio ? 'Video + Full Audio Mix ready' : 'Video ready to download'}
                   </span>
@@ -194,14 +196,38 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
                 <video
                   src={result.url}
                   controls
-                  autoPlay
-                  loop
                   playsInline
+                  preload="metadata"
                   className="mx-auto max-h-72 w-full object-contain"
                 />
               </div>
 
-              {errorMsg && <p role="status" className="text-xs text-emerald-300">{errorMsg}</p>}
+              {downloading && (
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs text-slate-400 font-mono-tabular">
+                    <span>Saving complete video...</span>
+                    <span>{saveProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-150"
+                      style={{ width: `${saveProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {saveSuccess && (
+                <p role="status" className="text-xs font-medium text-emerald-300">
+                  {saveSuccess}
+                </p>
+              )}
+              {saveError && (
+                <p role="alert" className="text-xs font-medium text-rose-400">
+                  {saveError}
+                </p>
+              )}
+
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -217,7 +243,7 @@ export function ExportModal({ scene, isOpen, onClose }: ExportModalProps) {
                   className="inline-flex items-center gap-2 rounded-lg bg-[#FF5A36] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#e84b28] disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <Download className="h-4 w-4" />
-                  {downloading ? 'Saving...' : 'Download Video'}
+                  {downloading ? `Saving ${saveProgress}%...` : 'Download Video'}
                 </button>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { saveBlobToDevice } from '../nativeBridge';
 import { EQ_PRESETS } from './i18n';
 import type { MasteringSettings, SpectralBalance, VoiceAnalysis, VoiceProfile } from './studio';
 
@@ -496,14 +497,23 @@ export function generateSrtContent(script: string, wpm: number, pauseMs = 350): 
 }
 
 export function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  void saveBlobToDevice(blob, filename, blob.type || undefined).catch(() => {
+    // Fallback anchor if native bridge fails unexpectedly
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try {
+        document.body.removeChild(a);
+      } catch {
+        // Ignore
+      }
+    }, 1500);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  });
 }
 
 export function formatDuration(seconds: number): string {

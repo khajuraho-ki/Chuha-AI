@@ -139,6 +139,72 @@ async function startServer() {
     }
   });
 
+  app.post('/api/tts', async (req, res) => {
+    const rawText = req.body?.text;
+    const rawLang = req.body?.lang;
+    if (typeof rawText !== 'string') {
+      res.status(400).json({ error: 'Text must be a string.' });
+      return;
+    }
+    const cleaned = rawText
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 800);
+    if (!cleaned) {
+      res.status(400).json({ error: 'Text is empty.' });
+      return;
+    }
+    const lang = rawLang === 'hi' || rawLang === 'hi-IN' ? 'hi' : 'en';
+
+    // Split text into <= 180 char chunks along sentence/word boundaries for reliable TTS synthesis
+    const chunks: string[] = [];
+    const words = cleaned.split(' ');
+    let current = '';
+    for (const word of words) {
+      const next = current ? `${current} ${word}` : word;
+      if (next.length > 180) {
+        if (current) chunks.push(current);
+        current = word.slice(0, 180);
+      } else {
+        current = next;
+      }
+    }
+    if (current) chunks.push(current);
+
+    try {
+      const buffers: Buffer[] = [];
+      for (const chunk of chunks) {
+        const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(chunk)}`;
+        const upstream = await fetch(ttsUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+            Referer: 'https://translate.google.com/',
+          },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!upstream.ok) {
+          throw new Error(`TTS upstream failed: ${upstream.status}`);
+        }
+        const arr = await upstream.arrayBuffer();
+        if (arr.byteLength > 0) {
+          buffers.push(Buffer.from(arr));
+        }
+      }
+      if (buffers.length === 0) {
+        res.status(502).json({ error: 'TTS returned empty audio.' });
+        return;
+      }
+      const combined = Buffer.concat(buffers);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Content-Length', String(combined.byteLength));
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.status(200).send(combined);
+    } catch {
+      res.status(502).json({ error: 'Could not synthesize speech right now.' });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     process.env.DISABLE_HMR = 'true';
     const vite = await createViteServer({

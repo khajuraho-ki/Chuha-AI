@@ -1,5 +1,6 @@
 import type { AnimationScene, AspectRatio } from '../types/animation';
 import { buildMasterAudioForScene } from './audioMaster';
+import { isAndroidNativeApp, isMobileViewportOrDevice } from './nativeBridge';
 import { renderSceneFrame } from './renderer2d';
 import { getTotalSceneDuration } from './storyboard';
 
@@ -66,40 +67,56 @@ export async function exportSceneToVideo(
   }
 
   const voiceAudioBuffer: AudioBuffer | null = masterAudio ? masterAudio.buffer : null;
-  const totalSceneDuration = getTotalSceneDuration(scene);
+  const totalSceneDuration = Math.max(0.5, getTotalSceneDuration(scene));
   const exportDuration = voiceAudioBuffer
     ? Math.max(totalSceneDuration, Math.round(voiceAudioBuffer.duration * 10) / 10)
     : totalSceneDuration;
 
+  const isMobile = isAndroidNativeApp() || isMobileViewportOrDevice();
+  const { width, height } = getResolutionForAspectRatio(scene.aspectRatio);
+  const exportFps = isMobile ? Math.min(scene.fps || 30, 30) : Math.min(scene.fps || 30, 60);
+  const videoBitrate = isMobile ? 3_500_000 : 5_500_000;
+  const hasAudio = Boolean(voiceAudioBuffer);
+  const { mimeType, extension } = pickSupportedMimeType(hasAudio);
+
+  let audioCtx: AudioContext | null = null;
+  if (voiceAudioBuffer) {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume().catch(() => {});
+    }
+  }
+
+  if (signal?.aborted) {
+    await audioCtx?.close().catch(() => {});
+    throw new Error('Export cancelled.');
+  }
+
   return new Promise((resolve, reject) => {
-    const { width, height } = getResolutionForAspectRatio(scene.aspectRatio);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
 
     if (!ctx) {
+      audioCtx?.close().catch(() => {});
       reject(new Error('Unable to initialize offscreen 2D canvas.'));
       return;
     }
 
-    const fps = scene.fps || 60;
-    const hasAudio = Boolean(voiceAudioBuffer);
-    const { mimeType, extension } = pickSupportedMimeType(hasAudio);
-
     renderSceneFrame(ctx, scene, 0, width, height, null);
 
-    const canvasStream = canvas.captureStream(fps);
+    const canvasStream = canvas.captureStream(exportFps);
+    const videoTrack = canvasStream.getVideoTracks()[0] as
+      | (MediaStreamTrack & { requestFrame?: () => void })
+      | undefined;
     const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
 
-    let audioCtx: AudioContext | null = null;
     let audioSource: AudioBufferSourceNode | null = null;
-
-    if (voiceAudioBuffer) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      audioCtx = new AudioCtx();
+    if (voiceAudioBuffer && audioCtx) {
       const dest = audioCtx.createMediaStreamDestination();
       audioSource = audioCtx.createBufferSource();
       audioSource.buffer = voiceAudioBuffer;
@@ -114,18 +131,25 @@ export async function exportSceneToVideo(
     try {
       recorder = new MediaRecorder(stream, {
         mimeType,
-        videoBitsPerSecond: 6_000_000,
+        videoBitsPerSecond: videoBitrate,
         ...(hasAudio ? { audioBitsPerSecond: 128_000 } : {}),
       });
     } catch {
-      recorder = new MediaRecorder(stream);
+      try {
+        recorder = new MediaRecorder(stream, { mimeType });
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
     }
 
     let rafId = 0;
+    let stopTimerId = 0;
     let settled = false;
+    let finishing = false;
 
     const cleanup = () => {
       if (rafId) cancelAnimationFrame(rafId);
+      if (stopTimerId) window.clearTimeout(stopTimerId);
       try {
         audioSource?.stop();
       } catch {
@@ -144,7 +168,11 @@ export async function exportSceneToVideo(
             settled = true;
             cleanup();
             if (recorder.state !== 'inactive') {
-              recorder.stop();
+              try {
+                recorder.stop();
+              } catch {
+                // Ignore
+              }
             }
             reject(new Error('Export cancelled.'));
           }
@@ -171,7 +199,8 @@ export async function exportSceneToVideo(
       if (settled) return;
       settled = true;
       cleanup();
-      const blob = new Blob(chunks, { type: recorder.mimeType || mimeType });
+      const effectiveMime = recorder.mimeType || mimeType;
+      const blob = new Blob(chunks, { type: effectiveMime });
       if (blob.size === 0) {
         reject(new Error('Recorded video was empty. Please try again.'));
         return;
@@ -181,8 +210,8 @@ export async function exportSceneToVideo(
       resolve({
         blob,
         url,
-        extension,
-        mimeType: recorder.mimeType || mimeType,
+        extension: effectiveMime.includes('mp4') ? 'mp4' : extension,
+        mimeType: effectiveMime,
         width,
         height,
         duration: exportDuration,
@@ -190,30 +219,77 @@ export async function exportSceneToVideo(
       });
     };
 
-    if (audioCtx && audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
-
-    recorder.start(100);
+    // Use a larger timeslice on mobile to avoid overwhelming the WebView IPC / MediaCodec buffer
+    recorder.start(isMobile ? 250 : 150);
     audioSource?.start(0);
 
     const durationMs = exportDuration * 1000;
-    const startTime = performance.now();
+    const minFrameMs = 1000 / exportFps;
+    let renderedElapsedMs = 0;
+    let lastNow = performance.now();
+    let lastDrawNow = lastNow - minFrameMs;
+
+    const finishRecording = () => {
+      if (finishing || settled) return;
+      finishing = true;
+      // Draw the exact final frame and push it through the encoder before flushing
+      renderSceneFrame(ctx, scene, 1, width, height, null);
+      try {
+        videoTrack?.requestFrame?.();
+      } catch {
+        // Optional API
+      }
+      onProgress(99);
+
+      // Give MediaRecorder time to encode final frames + tail audio before closing
+      stopTimerId = window.setTimeout(() => {
+        if (settled) return;
+        try {
+          if (recorder.state === 'recording' && typeof recorder.requestData === 'function') {
+            recorder.requestData();
+          }
+        } catch {
+          // Ignore if unsupported
+        }
+        stopTimerId = window.setTimeout(() => {
+          if (!settled && recorder.state !== 'inactive') {
+            try {
+              recorder.stop();
+            } catch {
+              settled = true;
+              cleanup();
+              reject(new Error('Unable to finalize recorded video.'));
+            }
+          }
+        }, isMobile ? 350 : 220);
+      }, isMobile ? 350 : 200);
+    };
 
     const tick = (now: number) => {
-      if (settled) return;
-      const elapsedMs = now - startTime;
-      const normalized = Math.min(1, elapsedMs / durationMs);
+      if (settled || finishing) return;
 
-      renderSceneFrame(ctx, scene, normalized, width, height, null);
-      onProgress(Math.min(99, Math.max(hasAudio ? 5 : 0, Math.round(normalized * 100))));
+      // Clamp frame delta so brief pauses (incoming notification, ad overlay, GC spike)
+      // never fast-forward the recording clock and truncate the video!
+      const rawDelta = Math.max(0, now - lastNow);
+      lastNow = now;
+      const clampedDelta = document.hidden ? 0 : Math.min(rawDelta, 120);
+      renderedElapsedMs += clampedDelta;
+
+      const normalized = Math.min(1, renderedElapsedMs / durationMs);
+
+      if (now - lastDrawNow >= minFrameMs * 0.85 || normalized >= 1) {
+        lastDrawNow = now;
+        renderSceneFrame(ctx, scene, normalized, width, height, null);
+        try {
+          videoTrack?.requestFrame?.();
+        } catch {
+          // Optional API
+        }
+        onProgress(Math.min(98, Math.max(hasAudio ? 5 : 2, Math.round(normalized * 98))));
+      }
 
       if (normalized >= 1) {
-        setTimeout(() => {
-          if (!settled && recorder.state !== 'inactive') {
-            recorder.stop();
-          }
-        }, 180);
+        finishRecording();
         return;
       }
 
