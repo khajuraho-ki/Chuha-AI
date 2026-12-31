@@ -17,44 +17,108 @@ import java.io.OutputStream;
 
 @CapacitorPlugin(name = "ChuhaVideoDownload")
 public class ChuhaVideoDownloadPlugin extends Plugin {
+    private Uri activeUri;
+    private OutputStream activeStream;
+    private File activeFile;
+    private String activeName;
+    private long bytesWritten = 0;
+    private long expectedBytes = -1;
+
     @PluginMethod
-    public void save(PluginCall call) {
-        String name = call.getString("fileName", "chuha-ai-video.webm");
-        String mime = call.getString("mimeType", "video/webm");
-        String data = call.getString("base64", "");
-        if (data.isEmpty()) { call.reject("Video data is empty."); return; }
+    public synchronized void begin(PluginCall call) {
         try {
-            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
-            Uri savedUri;
+            activeName = call.getString("fileName", "chuha-ai-video.webm");
+            String mime = call.getString("mimeType", "video/webm");
+            expectedBytes = call.getLong("expectedBytes", -1L);
+            bytesWritten = 0;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, activeName);
                 values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
                 values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Chuha AI");
                 values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                savedUri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (savedUri == null) throw new Exception("Could not create a Downloads file.");
-                try (OutputStream out = getContext().getContentResolver().openOutputStream(savedUri)) {
-                    if (out == null) throw new Exception("Could not open the Downloads file.");
-                    out.write(bytes);
-                    out.flush();
-                }
-                ContentValues done = new ContentValues();
-                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                getContext().getContentResolver().update(savedUri, done, null, null);
+                activeUri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (activeUri == null) throw new Exception("Android could not create the Downloads file.");
+                activeStream = getContext().getContentResolver().openOutputStream(activeUri, "w");
             } else {
                 File dir = new File(getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Chuha AI");
                 if (!dir.exists() && !dir.mkdirs()) throw new Exception("Could not create the app Downloads folder.");
-                File file = new File(dir, name);
-                try (FileOutputStream out = new FileOutputStream(file)) { out.write(bytes); }
-                savedUri = Uri.fromFile(file);
+                activeFile = new File(dir, activeName);
+                activeStream = new FileOutputStream(activeFile, false);
+                activeUri = Uri.fromFile(activeFile);
             }
-            JSObject result = new JSObject();
-            result.put("uri", savedUri.toString());
-            result.put("fileName", name);
-            call.resolve(result);
+            if (activeStream == null) throw new Exception("Could not open the output video file.");
+            JSObject out = new JSObject();
+            out.put("started", true);
+            call.resolve(out);
         } catch (Exception e) {
-            call.reject("Could not save video to Downloads: " + e.getMessage(), e);
+            cleanup(true);
+            call.reject("Could not start video save: " + e.getMessage(), e);
         }
+    }
+
+    @PluginMethod
+    public synchronized void writeChunk(PluginCall call) {
+        try {
+            if (activeStream == null) throw new Exception("Video save session is not open.");
+            String chunk = call.getString("base64", "");
+            if (chunk.isEmpty()) throw new Exception("Received an empty video chunk.");
+            byte[] bytes = Base64.decode(chunk, Base64.DEFAULT);
+            activeStream.write(bytes);
+            bytesWritten += bytes.length;
+            JSObject out = new JSObject();
+            out.put("bytesWritten", bytesWritten);
+            call.resolve(out);
+        } catch (Exception e) {
+            cleanup(true);
+            call.reject("Video data could not be written: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public synchronized void finish(PluginCall call) {
+        try {
+            if (activeStream == null) throw new Exception("Video save session is not open.");
+            activeStream.flush();
+            activeStream.close();
+            activeStream = null;
+            if (expectedBytes >= 0 && bytesWritten != expectedBytes) {
+                throw new Exception("Incomplete video: saved " + bytesWritten + " of " + expectedBytes + " bytes.");
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContext().getContentResolver().update(activeUri, done, null, null);
+            }
+            JSObject out = new JSObject();
+            out.put("uri", activeUri.toString());
+            out.put("fileName", activeName);
+            out.put("bytesWritten", bytesWritten);
+            cleanup(false);
+            call.resolve(out);
+        } catch (Exception e) {
+            cleanup(true);
+            call.reject("Video was not completely saved: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public synchronized void cancel(PluginCall call) {
+        cleanup(true);
+        call.resolve();
+    }
+
+    private void cleanup(boolean deleteOutput) {
+        try { if (activeStream != null) activeStream.close(); } catch (Exception ignored) {}
+        activeStream = null;
+        if (deleteOutput && activeUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try { getContext().getContentResolver().delete(activeUri, null, null); } catch (Exception ignored) {}
+        }
+        if (deleteOutput && activeFile != null) { try { activeFile.delete(); } catch (Exception ignored) {} }
+        activeUri = null;
+        activeFile = null;
+        activeName = null;
+        bytesWritten = 0;
+        expectedBytes = -1;
     }
 }
