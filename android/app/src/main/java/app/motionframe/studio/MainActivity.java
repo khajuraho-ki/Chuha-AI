@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ChuhaPermissionsPlugin.class);
         registerPlugin(ChuhaTextToSpeechPlugin.class);
+        registerPlugin(ChuhaVideoDownloadPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
